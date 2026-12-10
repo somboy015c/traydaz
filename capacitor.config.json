@@ -1,0 +1,26 @@
+{
+  "appId": "com.traydaz.app",
+  "appName": "Traydaz",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "launchShowDuration": 0,
+      "backgroundColor": "#021D43",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "LIGHT"
+    }
+  },
+  "ios": {
+    "contentInset": "never",
+    "scheme": "Traydaz"
+  }
+}
