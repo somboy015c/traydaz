@@ -76,7 +76,7 @@
         </div>` : `
         <div class="wc wc-guest">
           <div class="wc-top"><span class="wc-label">Welcome to Traydaz</span></div>
-          <div class="wc-amt">Data in seconds</div>
+          <div class="wc-amt">Cheap data, instantly yours</div>
           <div class="wc-row">
             <span class="wc-sub">No account needed to buy</span>
             <button class="wc-add tap" data-act="login">Log in</button>
@@ -93,7 +93,7 @@
         <header class="hm-head">
           <div class="hm-top">
             <div class="hm-hello">
-              <div class="av">${logged ? esc(fmt.initials(S.user && S.user.name)) : `<img src="assets/mark.png" alt="" />`}</div>
+              <div class="av${logged ? '' : ' mark'}">${logged ? esc(fmt.initials(S.user && S.user.name)) : `<img src="assets/mark.png" alt="" />`}</div>
               <div><small>${greeting()}</small><b>${logged ? esc(name) : 'Welcome'}</b></div>
             </div>
             <div class="hm-acts">

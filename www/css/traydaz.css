@@ -346,3 +346,24 @@ select, .inp select { font-family: inherit; }
 .sh-line { max-width: 74%; }
 .nets-logo { grid-auto-columns: minmax(0, 1fr); }
 @media (max-width: 340px) { .nets-logo button { font-size: 10.5px; padding: 0 2px; } .tx-end .pill { font-size: 10px; padding: 3px 6px; } }
+
+/* Splash wordmark: text only, the animated icon above is the logo */
+.sp-word { display: grid; justify-items: center; gap: 6px; text-align: center; }
+.sp-word b { font-family: var(--display); font-size: 30px; letter-spacing: .01em; color: #fff; line-height: 1; }
+.sp-word span { font-size: 13px; letter-spacing: .06em; color: rgba(255, 255, 255, .72); }
+/* Guest mark on the home header sits on white so every part of the icon shows */
+.hm-hello .av.mark { background: #fff; box-shadow: 0 6px 16px -8px rgba(0, 0, 0, .5); }
+.hm-hello .av.mark img { width: 32px; height: 32px; object-fit: contain; }
+.wc-guest .wc-amt { font-size: clamp(24px, 7.4vw, 30px); line-height: 1.12; letter-spacing: -.01em; }
+
+/* ---------- Buttons and cards: one consistent look in light and dark ---------- */
+.btn-sm { white-space: nowrap; overflow-wrap: normal; flex: none; min-width: max-content; }
+.btn:disabled { opacity: .5; box-shadow: none; filter: saturate(.7); pointer-events: none; }
+.btn:focus-visible, .chip2:focus-visible, .segs button:focus-visible { outline: 3px solid rgba(2, 29, 67, .45); outline-offset: 2px; }
+[data-theme=dark] .btn:focus-visible, [data-theme=dark] .chip2:focus-visible, [data-theme=dark] .segs button:focus-visible { outline-color: rgba(246, 207, 78, .6); }
+[data-theme=dark] .btn-tonal { background: rgba(246, 207, 78, .14); color: #F6CF4E; box-shadow: inset 0 0 0 1px rgba(246, 207, 78, .2); }
+[data-theme=dark] .btn-outline { border-color: rgba(246, 207, 78, .65); color: #F6CF4E; }
+[data-theme=dark] .btn-danger { background: linear-gradient(180deg, #E5485E, #C9304A); box-shadow: 0 10px 24px rgba(0, 0, 0, .35); }
+.btn-danger { box-shadow: 0 10px 22px rgba(201, 48, 74, .28); }
+.card { border: 1px solid rgba(2, 29, 67, .06); }
+[data-theme=dark] .card { border-color: rgba(255, 255, 255, .07); box-shadow: 0 14px 30px -18px rgba(0, 0, 0, .7); }
