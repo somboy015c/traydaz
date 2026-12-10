@@ -4,7 +4,7 @@
   const { esc } = App;
   const ui = App.ui, cfg = App.cfg;
   const FAQ = [
-    ["My data hasn't arrived yet. What do I do?", "Delivery normally takes a few minutes after payment. If it has been longer than an hour, open Orders to see the status, then message us on WhatsApp with the order reference."],
+    ["My data hasn't arrived yet. What do I do?", "Delivery normally takes a few minutes after payment. If it has been longer than an hour, open Orders to see the status, then ask the Traydaz Assistant above or message us on WhatsApp with the order reference."],
     ["I entered the wrong recipient number", "Once a bundle is delivered it can't be reversed or refunded, so please double-check the number first. If it hasn't been delivered yet, contact us right away and we will try to stop it."],
     ["What payment methods do you accept?", "Bank transfer. At checkout you get an account number to send the exact amount to, and your order goes through as soon as the money lands. With an account you can also pay from your wallet, which has its own account number for top-ups."],
     ["Do I need an account to buy?", "No. You can buy as a guest. An account gives you a wallet (add money once and pay with it anywhere) and keeps your order history on every device."],
@@ -16,9 +16,14 @@
   App.screens.support = {
     render() {
       return `<div class="stag"><h1 class="page-title">Support</h1><p class="page-sub">We are here to help, every day.</p>
+        <button class="as-hero tap" data-act="assistant">
+          <span class="as-hero-av"><img src="assets/mark.png" alt="" /><i></i></span>
+          <span class="as-hero-tx"><small>Online now</small><b>Ask the Traydaz Assistant</b><span>Find the best plan for your budget or sort out an order in seconds.</span></span>
+          <span class="as-hero-go">${ui.icon('arrow-right')}</span>
+        </button>
         <div class="list">
-          ${tile('phone', 'Call', cfg.PHONE, `data-act="call"`)}
-          ${tile('whatsapp', 'WhatsApp', 'Chat with our team', `data-url="https://wa.me/${cfg.WHATSAPP}"`)}
+          ${tile('phone', 'Call', cfg.PHONE_LABEL || cfg.PHONE, `data-act="call"`)}
+          ${tile('whatsapp', 'WhatsApp', (cfg.PHONE_LABEL || 'Chat with our team'), `data-url="https://wa.me/${cfg.WHATSAPP}"`)}
           ${tile('mail', 'Email us', cfg.EMAIL, `data-act="email"`)}
         </div>
         <div class="h-sec">Frequently asked</div>

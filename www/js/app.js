@@ -103,7 +103,13 @@
   // Payment methods and guest checkout for the selected country's currency.
   App.loadPublic = async () => {
     const r = await App.api('/settings/public', { auth: false });
-    if (r.ok) { S.guestEnabled = !!r.data.guest_checkout_enabled; S.gateways = r.data.payment_gateways || []; }
+    if (r.ok) {
+      S.guestEnabled = !!r.data.guest_checkout_enabled; S.gateways = r.data.payment_gateways || [];
+      // Store links come from Admin > Settings (the same ones the website's badges use).
+      const L = r.data.app_links || {};
+      if (L.play_store && !cfg.PLAY_STORE_URL) cfg.PLAY_STORE_URL = L.play_store;
+      if (L.app_store && !cfg.APP_STORE_URL) cfg.APP_STORE_URL = L.app_store;
+    }
     return r.ok;
   };
   App.loadCatalog = async () => { await App.screens.shop.load(true); };

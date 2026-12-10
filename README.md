@@ -13,6 +13,7 @@ One codebase for the Traydaz app on **Android and iPhone**, built with [Capacito
 - Sign-up and first sign-in confirm the email with a **6-digit code**
 - **App lock:** fingerprint / Face ID and/or a 4-digit PIN (Settings > App lock)
 - **Delete Account** inside the app (needed by both stores)
+- **Traydaz Assistant:** the same AI helper as the website chat button (Support tab, "Ask the Traydaz Assistant"). It suggests plans you can buy with one tap and hands over to WhatsApp
 - **Agents:** apply, pick Basic, Pro or Premium, pay in the app and add the business details. The agent dashboard has a **Sell** tab (buy data for a customer from the agent wallet and see the cost, selling price and profit), orders, wallet, withdrawals and, for Pro and Premium, store settings
 
 ## Pictures

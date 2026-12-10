@@ -4,10 +4,12 @@ window.TDZ = {
   SITE: 'https://traydaz.com.ng',
   // Hosts the payment page sends people back to when a payment finishes (the app closes the payment window there).
   RETURN_HOSTS: ['traydaz.com.ng'],
-  WHATSAPP: '2348135113960',
-  PHONE: '+2348135113960',
+  // Same contact details as the website (footer, Contact page and the chat button).
+  WHATSAPP: '2348055838893',
+  PHONE: '+2348055838893',
+  PHONE_LABEL: '0805 583 8893',
   EMAIL: 'hello@traydaz.com.ng',
-  REPO: 'somboy015c/traydaz',                                  // filled in automatically by the release workflow
+  REPO: 'asbarde2015/traydaz_app',                                  // filled in automatically by the release workflow
   APK_NAME: 'Traydaz.apk',
   MIN_SPLASH_MS: 2600,
   // Pictures used on the intro slides, home banners and agent screens. Swap in your own photos (keep the names, landscape works best).
