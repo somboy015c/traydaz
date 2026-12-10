@@ -73,6 +73,9 @@
   };
   ui.art = (kind) => (ART[kind] || ART.data)();
 
+  /* Plan sizes as people say them: 750.0MB -> 750MB, 685.0GB -> 685GB. */
+  ui.size = (l) => String(l || '').replace(/\.0+(?=\s*[KMGT]?B\b)/i, '');
+
   /* Promo banners for the home screen: photos and drawn scenes, each opening part of the app. */
   ui.banners = (deals) => {
     const P = App.cfg.PHOTOS || {};
@@ -80,7 +83,7 @@
     const best = (deals || []).slice().sort((a, b) => a.price - b.price)[0];
     const logos = ['mtn', 'airtel', 'glo', '9mobile'].map((s) => `<img src="assets/networks/${s}.png" alt="" />`).join('');
     return [
-      { cls: 'bn-photo', go: 'data-tab="shop"', img: P.kiosk, kicker: 'Every network', title: best ? `${esc(best.network_name)} ${esc(best.label)} for ${naira(best.price)}` : 'Cheap data, in seconds', cta: 'Buy data' },
+      { cls: 'bn-photo bn-side', go: 'data-tab="shop"', img: P.network || P.kiosk, kicker: 'Every network', title: best ? `${esc(App.netMeta(best.network).name || best.network_name)} ${esc(ui.size(best.label))} for ${naira(best.price)}` : 'Cheap data, in seconds', cta: 'Buy data' },
       { cls: 'bn-logos', go: 'data-tab="shop"', art: `<div class="bn-fan">${logos}</div>`, kicker: 'Today only', title: 'Hot deals on every network', cta: 'See deals' },
       { cls: 'bn-bills', go: 'data-svc-go="cable" data-shop=""', art: `<div class="bn-tiles">${ui.art('cable')}${ui.art('electricity')}${ui.art('exam')}</div>`, kicker: 'Pay bills', title: 'TV, power and exam pins', cta: 'Pay a bill' },
       { cls: 'bn-photo bn-agent', go: 'data-act="agent"', img: P.agent, kicker: 'Earn with Traydaz', title: 'Become an agent and earn on every sale', cta: 'Start earning' },

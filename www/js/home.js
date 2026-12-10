@@ -133,7 +133,7 @@
         <section class="card">
           <div class="sec-head"><h3>Recent orders</h3><button data-tab="orders">View all</button></div>
           ${recent.length ? recent.map((o, i) => ui.orderRow(o, i)).join('')
-            : `<div class="empty-art"><img src="${esc(P.kiosk)}" alt="" loading="lazy" /><div><h4>No orders yet</h4><p>Your purchases will show up here.</p><button class="btn btn-primary btn-sm tap" data-tab="shop">Buy data</button></div></div>`}
+            : `<div class="empty-art"><img src="${esc(P.network || P.kiosk)}" alt="" loading="lazy" /><div><h4>No orders yet</h4><p>Your purchases will show up here.</p><button class="btn btn-primary btn-sm tap" data-tab="shop">Buy data</button></div></div>`}
         </section>
       </div>`;
     },

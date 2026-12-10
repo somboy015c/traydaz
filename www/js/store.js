@@ -25,7 +25,7 @@
     const badge = b.badge || b.deal_label || (b.is_deal ? 'Hot' : '');
     return `<button class="tk tap" data-plan="${b.id}" data-net="${esc(slug)}" style="--i:${i || 0};--a:${m.bg};--af:${m.fg}">
       <span class="tk-top"><span class="tk-net"><img src="${esc(m.logo || '')}" alt="" />${esc(m.name)}</span>${badge ? `<span class="tk-badge">${esc(badge)}</span>` : ''}</span>
-      <span class="tk-size">${esc(b.label)}</span>
+      <span class="tk-size">${esc(App.ui.size ? App.ui.size(b.label) : b.label)}</span>
       <span class="tk-meta">${esc([b.plan_type, days(b.validity_days)].filter(Boolean).join(', '))}</span>
       <span class="tk-stub"><b>${naira(b.price)}</b>${b.compare_at_price > b.price ? `<s>${naira(b.compare_at_price)}</s>` : perGb ? `<em>${naira(perGb)}/GB</em>` : ''}</span>
     </button>`;

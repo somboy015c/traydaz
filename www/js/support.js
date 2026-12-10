@@ -1,4 +1,4 @@
-/* Support tab: contact tiles, FAQs and policy. */
+/* Support tab: the Traydaz Assistant, contact tiles, FAQs and policy. */
 (() => {
   'use strict';
   const { esc } = App;
@@ -18,7 +18,7 @@
       return `<div class="stag"><h1 class="page-title">Support</h1><p class="page-sub">We are here to help, every day.</p>
         <button class="as-hero tap" data-act="assistant">
           <span class="as-hero-av"><img src="assets/mark.png" alt="" /><i></i></span>
-          <span class="as-hero-tx"><small>Online now</small><b>Ask the Traydaz Assistant</b><span>Find the best plan for your budget or sort out an order in seconds.</span></span>
+          <span class="as-hero-tx"><small>Online now</small><b>Ask the Traydaz Assistant</b></span>
           <span class="as-hero-go">${ui.icon('arrow-right')}</span>
         </button>
         <div class="list">
