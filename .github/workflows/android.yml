@@ -1,0 +1,193 @@
+name: Release Android (Play Store AAB + APK)
+
+# The "button": GitHub -> Actions -> "Release Android (Play Store AAB + APK)" -> Run workflow.
+# Builds a signed Traydaz.aab (upload this to Google Play) and Traydaz.apk (direct download),
+# bumps the version and publishes both as the newest GitHub release.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: Exact version instead (optional, e.g. 1.4.0)
+        required: false
+        default: ''
+      minify:
+        description: "Shrink and obfuscate the code (R8). Fixes the Play Console 'DEX code optimization' warning. Test the APK on a phone before using it for Play."
+        type: boolean
+        default: false
+      notes:
+        description: Release notes
+        required: false
+        default: Improvements and bug fixes.
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Find versions that are already released
+        id: released
+        run: |
+          LIST=$( { git tag --list 'v[0-9]*'; gh release list --limit 100 --json tagName --jq '.[].tagName'; } | sed 's/^v//' | sort -u | tr '\n' ' ')
+          echo "versions=$LIST" >> "$GITHUB_OUTPUT"
+          echo "Already released: $LIST"
+
+      - name: Bump version
+        id: bump
+        env:
+          BASE_VERSIONS: ${{ steps.released.outputs.versions }}
+        run: node scripts/bump-version.mjs "${{ inputs.bump }}" "${{ inputs.version }}"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Create the Android project
+        run: npx cap add android
+
+      - name: Shrink and obfuscate the code (only when asked)
+        if: ${{ inputs.minify }}
+        run: |
+          G=android/app/build.gradle
+          sed -i 's/minifyEnabled false/minifyEnabled true\n            shrinkResources true/' "$G"
+          grep -n "minifyEnabled\|shrinkResources" "$G"
+
+      - name: Let the payment page open the app again
+        run: |
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          s = open(p).read()
+          f = ('<intent-filter><action android:name="android.intent.action.VIEW"/>'
+               '<category android:name="android.intent.category.DEFAULT"/>'
+               '<category android:name="android.intent.category.BROWSABLE"/>'
+               '<data android:scheme="traydaz" android:host="payment"/></intent-filter>')
+          if 'traydaz' not in s:
+              s = s.replace('</activity>', f + '</activity>', 1)
+          open(p, 'w').write(s)
+          PY
+
+      - name: Generate app icon and splash screen
+        run: npx capacitor-assets generate --android
+
+      - name: Copy the web app into Android
+        run: npx cap sync android
+
+      - name: Set the Android version
+        run: node scripts/set-android-version.mjs "${{ steps.bump.outputs.version }}" "${{ steps.bump.outputs.code }}"
+
+      # Gradle's download servers sometimes answer 504 / time out. Download it ourselves, with retries and
+      # two other mirrors, then tell the build to use that local copy.
+      - name: Download Gradle (with retries)
+        working-directory: android
+        run: |
+          PROPS=gradle/wrapper/gradle-wrapper.properties
+          URL=$(grep '^distributionUrl=' "$PROPS" | cut -d= -f2- | sed 's/\\//g; s/-all\.zip/-bin.zip/')
+          FILE=$(basename "$URL"); VER=${FILE#gradle-}; VER=${VER%-bin.zip}
+          DEST="$RUNNER_TEMP/$FILE"; OK=0
+          for round in 1 2 3; do
+            for SRC in "$URL" "https://downloads.gradle.org/distributions/$FILE" "https://github.com/gradle/gradle-distributions/releases/download/v$VER/$FILE"; do
+              echo "Downloading $SRC (round $round)"
+              if curl -fL --retry 4 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 300 -o "$DEST" "$SRC" && unzip -tq "$DEST" >/dev/null; then OK=1; break 2; fi
+            done
+            sleep 20
+          done
+          [ "$OK" = 1 ] || { echo "Could not download Gradle from any source"; exit 1; }
+          sed -i '/^distributionSha256Sum=/d' "$PROPS"
+          sed -i "s#^distributionUrl=.*#distributionUrl=file\\\\:$DEST#" "$PROPS"
+          grep distributionUrl "$PROPS"
+
+      # Store build first (UPDATE_CHECK stays 'off': Google Play delivers updates)
+      - name: Build release AAB (Google Play)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          for i in 1 2 3; do ./gradlew bundleRelease --no-daemon && break; [ "$i" = 3 ] && exit 1; echo "Build attempt $i failed (often a slow download); retrying in 20s"; sleep 20; done
+
+      # Direct-download build: switch on the in-app "new version available" banner, then build the APK
+      - name: Build release APK (direct download)
+        working-directory: android
+        run: |
+          sed -i "s/UPDATE_CHECK: 'off'/UPDATE_CHECK: 'github'/" app/src/main/assets/public/js/config.js
+          grep -q "UPDATE_CHECK: 'github'" app/src/main/assets/public/js/config.js
+          for i in 1 2 3; do ./gradlew assembleRelease --no-daemon && break; [ "$i" = 3 ] && exit 1; echo "Build attempt $i failed; retrying in 20s"; sleep 20; done
+
+      - name: Sign the AAB and APK
+        env:
+          SECRET_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEYPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_KEYSTORE" ]; then
+            # You added your own private keystore as repository secrets: use it (recommended for Google Play).
+            echo "$SECRET_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            KS="$RUNNER_TEMP/release.keystore"; PASS="$SECRET_PASS"; ALIAS="$SECRET_ALIAS"; KEYPASS="${SECRET_KEYPASS:-$SECRET_PASS}"
+          else
+            # Zero-setup default (fine for testing and direct downloads; use your own key for Google Play).
+            # Keeps using an older key if this repo already has one, so app updates still install over it.
+            if [ -f android-signing/asbdata.keystore ]; then KS="android-signing/asbdata.keystore"; ALIAS="asbdata"; else KS="android-signing/traydaz.keystore"; ALIAS="traydaz"; fi
+            if [ ! -f "$KS" ]; then
+              mkdir -p android-signing
+              PASS=$(openssl rand -hex 16)
+              keytool -genkeypair -keystore "$KS" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 36500 \
+                -storepass "$PASS" -keypass "$PASS" -dname "CN=Traydaz, O=Traydaz, C=NG"
+              echo "$PASS" > android-signing/password.txt
+              echo "Created a new signing key."
+            fi
+            PASS=$(cat android-signing/password.txt); KEYPASS="$PASS"
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+
+          # APK: align, then sign
+          UNSIGNED=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          "$BT/zipalign" -p -f 4 "$UNSIGNED" aligned.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass "pass:$PASS" --key-pass "pass:$KEYPASS" --out Traydaz.apk aligned.apk
+          "$BT/apksigner" verify Traydaz.apk
+
+          # AAB: sign with jarsigner (what Google Play expects)
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "$KS" -storepass "$PASS" -keypass "$KEYPASS" \
+            -signedjar Traydaz.aab android/app/build/outputs/bundle/release/app-release.aab "$ALIAS"
+          jarsigner -verify Traydaz.aab | tail -n 2
+
+      - name: Commit the version bump and publish the release
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          VERSION="${{ steps.bump.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "chore(release): v$VERSION"
+          git push origin "HEAD:${{ github.ref_name }}"
+          gh release create "v$VERSION" Traydaz.aab Traydaz.apk \
+            --title "Traydaz v$VERSION" --notes "$NOTES" --target "$(git rev-parse HEAD)"
+          {
+            echo "### Released v$VERSION"
+            echo ""
+            echo "- Google Play bundle (upload this in Play Console): https://github.com/${{ github.repository }}/releases/latest/download/Traydaz.aab"
+            echo "- Direct download APK: https://github.com/${{ github.repository }}/releases/latest/download/Traydaz.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
