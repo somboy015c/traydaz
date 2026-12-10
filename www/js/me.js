@@ -37,7 +37,7 @@
      A full page like Checkout (not a cramped sheet): amount, quick amounts, payment method, summary, one button. */
   const fundPage = () => {
     const w = S.wallet || {}, sym = w.symbol || App.country.get().symbol;
-    const min = Number(w.topup_min) || 1, max = Number(w.topup_max) || 1000000;
+    const min = Math.max(Number(w.topup_min) || 1, App.onlineMin()), max = Number(w.topup_max) || 1000000;
     const money = (n) => fmt.money(n, sym);
     const quick = [min, min * 2, min * 5, min * 10].filter((v, i, a) => v <= max && a.indexOf(v) === i);
     let amt = 0, method = null;

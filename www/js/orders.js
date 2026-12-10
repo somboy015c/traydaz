@@ -47,7 +47,7 @@
       const ref = String(o.ref || o.id);
       const msg = encodeURIComponent(`Hello Traydaz, I need help with my order ${ref.slice(0, 8)} (${size} ${o.network || ''} to ${number}).`);
       sheet.set(`<div class="res"><div class="res-ic ${kind}">${ui.icon(kind === 'ok' ? 'check' : kind === 'err' ? 'x' : 'clock')}</div><h3>${esc(size)}${o.network ? ' ' + esc(o.network) : ''}</h3><p>${ui.status(o.status)}</p></div>
-        <div class="sum"><div><span>Recipient</span><b>${esc(number)}</b></div><div><span>Amount</span><b>${fmt.money(o.amount, o.symbol)}</b></div>${o.result ? App.resultRows(o.result) : ''}<div><span>Date</span><b>${esc(fmt.date(when))}</b></div><div><span>Reference</span><b>${esc(ref.slice(0, 8))}</b></div></div>
+        <div class="sum"><div><span>Recipient</span><b>${esc(number)}</b></div><div><span>Amount</span><b>${fmt.money(o.amount, o.symbol)}</b></div>${o.payment_method ? `<div><span>Paid with</span><b>${esc(({ wallet: 'Wallet', agent_wallet: 'Agent wallet', customer_wallet: 'Customer wallet' })[o.payment_method] || 'Pay online')}</b></div>` : ''}${o.result ? App.resultRows(o.result) : ''}<div><span>Date</span><b>${esc(fmt.date(when))}</b></div><div><span>Reference</span><b>${esc(ref.slice(0, 8))}</b></div></div>
         <div class="btn-col">${o.status === 'pending_payment' ? '<button class="btn btn-primary tap" id="oc-pay">Complete payment</button>' : ''}<button class="btn btn-tonal tap" data-url="https://wa.me/${App.cfg.WHATSAPP}?text=${msg}">${ui.icon('whatsapp')}Get help on WhatsApp</button><button class="btn btn-outline tap" id="oc">Close</button></div>`);
       $('#oc', sheet.el).addEventListener('click', () => sheet.close());
       const payBtn = $('#oc-pay', sheet.el);

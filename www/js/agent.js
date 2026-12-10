@@ -121,12 +121,14 @@
       box.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-plan]'); if (!b) return;
         const plan = r.data.data.find((x) => x.key === b.dataset.plan);
-        const gw = await App.pickGateway(plan.price);
-        if (gw === undefined) return;                                   // cancelled
-        ui.busy(b, true, 'Starting payment');
-        const x = await App.api('/agent/plan', { method: 'POST', body: Object.assign({ plan: plan.key }, gw ? { gateway: gw } : {}) });
+        const how = await App.payChoice({ amount: plan.price, title: `Pay for ${plan.name}` });
+        if (!how) return;                                               // closed
+        const gw = how.gateway;
+        ui.busy(b, true, how.wallet ? 'Paying' : 'Starting payment');
+        const x = await App.api('/agent/plan', { method: 'POST', body: Object.assign({ plan: plan.key }, how.wallet ? { payment_method: 'wallet' } : gw ? { gateway: gw } : {}) });
         ui.busy(b, false);
         if (!x.ok) return ui.toast(x.error, 'err');
+        if (x.data.paid) { App.native.haptic('success'); ui.toast(`${plan.name} plan paid from your wallet`, 'ok'); App.refreshData(); return reload(); }
         // The reference comes back from the server if it sends one, or from Payaza's URL, or from the page we return to.
         let ref = x.data.reference || null;
         if (!ref) { try { ref = new URL(x.data.authorization_url).searchParams.get('transaction_reference'); } catch (_) {} }

@@ -67,6 +67,12 @@
     deals: () => tile('deal', '#FF9F43', '#E8361C', `
       <path d="M32 11c2 8 12 12 12 24a12 12 0 0 1-24 0c0-6 3-9 6-12 0 5 2 7 4 8-1-8 0-14 2-20z" fill="#fff"/>
       <path d="M32 33c1 3 5 5 5 9a5 5 0 0 1-10 0c0-3 2-5 5-9z" fill="#FFB020"/>`),
+    bank: () => tile('bank', '#22B8CF', '#0B5E8E', `
+      <path d="M32 11 54 22v4H10v-4z" fill="#fff"/>
+      <rect x="10" y="47" width="44" height="6" rx="2" fill="#fff"/>
+      <rect x="15" y="29" width="6" height="15" rx="1.5" fill="#fff" opacity=".92"/><rect x="25" y="29" width="6" height="15" rx="1.5" fill="#fff" opacity=".92"/>
+      <rect x="35" y="29" width="6" height="15" rx="1.5" fill="#fff" opacity=".92"/><rect x="45" y="29" width="6" height="15" rx="1.5" fill="#fff" opacity=".92"/>
+      <circle cx="32" cy="19" r="3" fill="#F6CF4E"/>`),
     help: () => tile('help', '#25D366', '#0E8A4A', `
       <path d="M32 13a19 19 0 0 0-16.4 28.5L13 51l9.8-2.5A19 19 0 1 0 32 13z" fill="#fff"/>
       <path d="M25.5 24.5c.6-1.3 1.2-1.3 1.8-1.3h1.5c.5 0 1 .2 1.3 1l1.6 3.8c.2.5.1 1.1-.3 1.5l-1.2 1.4c1.4 2.6 3.5 4.6 6 6l1.5-1.3c.4-.4 1-.5 1.5-.3l3.8 1.7c.7.3 1 .9.9 1.5-.4 2.4-2.3 3.9-4.6 3.8-8-.4-14.7-7.3-14.6-14.4 0-1.2.4-2.4.8-3.4z" fill="#0E8A4A"/>`),

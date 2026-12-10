@@ -211,6 +211,24 @@
   // An approved agent buys at agent prices in their OWN country only (the server enforces it).
   App.agentMode = (country) => App.isAgent() && (!country || country === App.state.user.country);
   App.gatewaysFor = (price) => (App.state.gateways || []).filter((g) => !(g.min_amount > 0) || Number(price) + 0.001 >= g.min_amount);
+  /* "Pay online" rows for every payment screen: one per switched-on gateway (Asbify = bank transfer to a
+     one-time account). A gateway the amount is too small for stays listed but greyed out, with its minimum,
+     so paying online never silently disappears. Each row: { v: key, t, sub, off, why }. */
+  App.onlineOptions = (price, sym) => {
+    const all = App.state.gateways || [], many = all.length > 1, amt = Number(price) || 0;
+    return all.map((g) => {
+      const low = g.min_amount > 0 && amt + 0.001 < g.min_amount;
+      return {
+        v: g.key, online: true, t: 'Pay online',
+        sub: g.key === 'asbify' ? 'Bank transfer via Asbify' : (g.method || 'Card, transfer or USSD') + (g.label ? ' via ' + g.label : ''),
+        off: low, why: low ? 'Pay online starts from ' + App.fmt.money(g.min_amount, sym || '₦') : '',
+      };
+    });
+  };
+  /* The gateway list is fetched at start-up; if that failed (offline), try again before showing a payment choice. */
+  /* The smallest amount that can be paid online right now (the lowest gateway minimum), or 0 when none is listed. */
+  App.onlineMin = () => { const m = (App.state.gateways || []).map((g) => Number(g.min_amount) || 0); return m.length ? Math.min(...m) : 0; };
+  App.ensureGateways = async () => { if (!(App.state.gateways || []).length && App.loadPublic) { try { await App.loadPublic(); } catch (_) {} } };
   /* Keep a field to digits only, capped in length (phone numbers are 11 digits, bank account numbers 10). */
   App.digits = (root, sel, max = 10) => { App.$$(sel, root).forEach((el) => el.addEventListener('input', () => { const v = el.value.replace(/\D/g, '').slice(0, max); if (v !== el.value) el.value = v; })); };
 

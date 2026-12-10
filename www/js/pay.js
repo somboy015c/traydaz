@@ -228,13 +228,64 @@
     if (list.length < 2) return resolve(list[0] ? list[0].key : null);
     let chosen = false;
     const sh = ui.sheet({ onClose: () => { if (!chosen) resolve(undefined); } });
-    sh.set(`<h3 class="sheet-title">Choose payment method</h3><p class="sheet-sub">Pay with bank transfer through:</p>
+    sh.set(`<h3 class="sheet-title">Choose payment method</h3><p class="sheet-sub">Pay online through:</p>
       <div class="btn-col">${list.map((g) => `<button class="btn btn-primary tap" data-gw="${esc(g.key)}">${esc(g.label)}</button>`).join('')}<button class="btn btn-outline tap" data-gw="">Cancel</button></div>`);
     sh.el.querySelectorAll('[data-gw]').forEach((b) => b.addEventListener('click', () => {
       if (chosen) return; chosen = true;
       const k = b.dataset.gw; sh.close(); resolve(k || undefined);
     }));
   });
+  /* "How do you want to pay?" for anything paid outside the checkout screen (agent plans, upgrades).
+     The wallets come first and can be picked only when they cover the amount.
+     Resolves with { wallet: 'wallet' | 'agent_wallet' } or { gateway: key | null }, or undefined (closed). */
+  App.payChoice = ({ amount, wallets = ['wallet'], title = 'How do you want to pay?', names = {} } = {}) => new Promise((resolve) => {  // eslint-disable-line no-param-reassign
+    if (App._payOpen) return resolve(undefined);                 // a quick double tap must not open two sheets
+    App._payOpen = true;
+    const _res = resolve; resolve = (v) => { App._payOpen = false; _res(v); };
+    const S = App.state, sym = '₦', fmt = App.fmt;
+    const price = Number(amount);
+    const opts = [];
+    const build = () => {
+      opts.length = 0;
+      wallets.forEach((w) => {
+        const src = w === 'agent_wallet' ? S.agentWallet : S.wallet;
+        const bal = src ? Number(src.balance) : 0;
+        opts.push({ v: w, wallet: true, t: names[w] || (w === 'agent_wallet' ? 'Agent wallet' : 'Wallet'), sub: fmt.money(bal, sym), off: !(src && bal >= price) });
+      });
+      App.onlineOptions(price, sym).forEach((o) => opts.push(Object.assign(o, { v: 'gw:' + o.v })));
+    };
+    let pick = null, done = false;
+    const sh = ui.sheet({ onClose: () => { if (!done) resolve(undefined); } });
+    const draw = () => {
+      if (!pick || (opts.find((o) => o.v === pick) || {}).off) pick = (opts.find((o) => !o.off) || {}).v || null;
+      sh.set(`<h3 class="sheet-title">${esc(title)}</h3>
+        <p class="pm-amt">Amount to pay <b>${fmt.money(price, sym)}</b></p>
+        <div class="pm-list">${opts.map((x) => `<button class="pm-row tap${x.v === pick ? ' on' : ''}" data-pmv="${esc(x.v)}" ${x.off ? 'aria-disabled="true"' : ''}>
+          <span class="pm-ic">${ui.art(x.wallet ? 'wallet' : 'bank')}</span>
+          <span class="pm-tx"><b>${esc(x.t)}</b><small>${esc(x.sub)}</small>${x.wallet && x.off ? `<em>Balance is less than ${fmt.money(price, sym)}</em>` : x.off && x.why ? `<em>${esc(x.why)}</em>` : ''}</span>
+          ${x.wallet && x.off ? `<span class="pm-add" data-pm-add="${esc(x.v)}">Add money</span>` : '<span class="pm-radio"><i></i></span>'}</button>`).join('')}</div>
+        <div class="btn-col" style="margin-top:16px"><button class="btn btn-primary tap" id="pmGo" ${pick ? '' : 'disabled'}>Pay ${fmt.money(price, sym)}</button></div>`);
+      sh.el.querySelector('#pmGo').addEventListener('click', () => {
+        done = true; sh.close();
+        resolve(pick.startsWith('gw:') ? { gateway: pick.slice(3) || null } : { wallet: pick });
+      });
+    };
+    sh.el.addEventListener('click', (e) => {
+      const add = e.target.closest('[data-pm-add]');
+      if (add) { done = true; sh.close(); resolve(undefined); setTimeout(() => (add.dataset.pmAdd === 'agent_wallet' ? App.agent.dashboard() : App.actions.fund()), 300); return; }
+      const r = e.target.closest('[data-pmv]');
+      if (r && r.getAttribute('aria-disabled') !== 'true') { pick = r.dataset.pmv; App.native.haptic('light'); draw(); }
+    });
+    build(); draw();
+    // fresh balances (and the payment methods, if they could not be loaded at start-up)
+    Promise.all([App.api('/wallet'), App.ensureGateways(), wallets.includes('agent_wallet') ? App.api('/agent/wallet') : Promise.resolve({ ok: false })]).then(([w, , aw]) => {
+      if (sh.closed) return;
+      if (w.ok) S.wallet = w.data.data || w.data;
+      if (aw.ok) S.agentWallet = aw.data.data || aw.data;
+      build(); draw();
+    });
+  });
+
   // order status -> tracker state
   App.pay.orderState = (status) => (status === 'delivered' ? 'ok' : status === 'refunded' ? 'refund' : status === 'failed' ? 'err' : status === 'pending_payment' ? 'pending' : 'proc');
   // payment-confirm status -> tracker state

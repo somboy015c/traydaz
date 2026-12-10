@@ -87,6 +87,9 @@ jobs:
                '<data android:scheme="traydaz" android:host="payment"/></intent-filter>')
           if 'traydaz' not in s:
               s = s.replace('</activity>', f + '</activity>', 1)
+          # The screen shrinks above the keyboard, so the field being typed in is never hidden.
+          if 'windowSoftInputMode' not in s:
+              s = s.replace('android:launchMode="singleTask"', 'android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"', 1)
           open(p, 'w').write(s)
           PY
 

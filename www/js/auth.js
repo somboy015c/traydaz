@@ -95,7 +95,7 @@
         <div class="btn-col" style="margin-top:0"><button class="btn btn-primary tap" id="r-next">Continue</button></div>`);
       const body = $('#stepBody', page), next = $('#r-next', page);
       const views = {
-        1: () => `<div class="step"><h1>What's your name?</h1><p class="lead">Use the name you want on your account.</p>${field('r-name', 'Full name', `autocomplete="name" placeholder="Amina Yusuf" value="${esc(d.name)}"`)}
+        1: () => `<div class="step"><h1>What's your name?</h1><p class="lead">Enter your first and last name, as on your ID.</p>${field('r-name', 'Full name', `autocomplete="name" placeholder="Amina Yusuf" value="${esc(d.name)}"`)}
           ${list.filter(usable).length < 2 ? '' : `<label class="field"><span>Country</span><div class="inp sel"><select id="r-cty">${list.map((c) => `<option value="${esc(c.code)}"${usable(c) ? '' : ' disabled'}${c.code === d.country ? ' selected' : ''}>${esc(c.name)} (${esc(c.currency)})${usable(c) ? '' : ' - coming soon'}</option>`).join('')}</select></div><small class="hint">Your account stays in this country for good, and so does any store you open.</small></label>`}
           <div id="r-err"></div></div>`,
         2: () => `<div class="step"><h1>How can we reach you?</h1><p class="lead">We send receipts and order updates here.</p>${field('r-email', 'Email', `type="email" autocomplete="email" placeholder="you@example.com" value="${esc(d.email)}"`)}${field('r-phone', 'Phone number', `type="tel" inputmode="numeric" maxlength="${cc().phone_digits}" autocomplete="tel" placeholder="${cc().dial_code === '234' ? '08031234567' : '0241234567'}" value="${esc(d.phone)}"`)}<div id="r-err"></div></div>`,
@@ -118,7 +118,7 @@
       };
       const err = (t) => { $('#r-err', body).innerHTML = `<div class="err-msg">${esc(t)}</div>`; App.native.haptic('error'); };
       next.addEventListener('click', async () => {
-        if (step === 1) { d.name = $('#r-name', body).value.trim(); const sel = $('#r-cty', body); if (sel && sel.value) d.country = sel.value; if (d.name.length < 2) return err('Please enter your name.'); if (!usable(cc())) return err('Please choose a country that is open.'); step = 2; return render(); }
+        if (step === 1) { d.name = $('#r-name', body).value.trim(); const sel = $('#r-cty', body); if (sel && sel.value) d.country = sel.value; { const bad = window.tdzNameProblem ? tdzNameProblem(d.name) : (d.name.length < 2 ? 'Please enter your name.' : null); if (bad) return err(bad); } if (!usable(cc())) return err('Please choose a country that is open.'); step = 2; return render(); }
         if (step === 2) {
           d.email = $('#r-email', body).value.trim(); d.phone = $('#r-phone', body).value.trim();
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return err('Enter a valid email address.');

@@ -69,7 +69,7 @@
         </div>
         <section class="card">
           <div class="sec-head"><h3>Sell data to a customer</h3></div>
-          <p class="note" style="margin-top:0">Your customer pays you, then you buy the data for them here from your agent wallet.</p>
+          <p class="note" style="margin-top:0">Your customer pays you, then you buy the data for them here. Pay from your wallet or pay online.</p>
           <div class="nets nets-logo" id="slNets" style="margin-top:14px">${nets.map((n) => { const m = App.netMeta(n.slug); return `<button class="tap${n === net ? ' on' : ''}" data-sn="${esc(n.slug)}" data-quiet="1">${m.logo ? `<img src="${esc(m.logo)}" alt="" />` : ''}<span>${esc(n.name)}</span></button>`; }).join('')}</div>
           <div class="sl-plans" id="slPlans"></div>
           ${A.field('sl-num', "Customer's phone number", A.input('sl-num', 'inputmode="numeric" maxlength="11" placeholder="08031234567" autocomplete="off"'))}
@@ -123,12 +123,22 @@
         if (!plan) return bad('Pick a data plan first.');
         if (!/^0\d{10}$/.test(number)) return bad("Enter the customer's 11-digit number, e.g. 08031234567.");
         if (isNaN(v) || v < 0) return bad('Enter what your customer paid you.');
-        if (bal() < Number(plan.price)) return bad(`Your agent wallet has ${A.money(bal())}. This plan costs ${A.money(plan.price)}. Fund your wallet first.`);
         if (v < Number(plan.price) && !(await ui.confirm({ title: 'Selling below cost', message: `You will lose ${A.money(Number(plan.price) - v)} on this sale.`, ok: 'Sell anyway' }))) return;
-        ui.busy(b, true, 'Buying');
-        const r = await App.api('/agent/orders', { method: 'POST', body: { data_bundle_id: plan.id, recipient_number: number, payment_method: 'agent_wallet', sold_for: v, customer_name: $('#sl-name', body).value.trim() } });
+        // Same choice as every other purchase: agent wallet, customer wallet (refunds), or pay online.
+        const how = await App.payChoice({ amount: Number(plan.price), wallets: ['agent_wallet', 'wallet'], names: { wallet: 'Customer wallet' }, title: 'How do you want to pay?' });
+        if (!how) return;
+        const pm = how.wallet ? (how.wallet === 'agent_wallet' ? 'agent_wallet' : 'customer_wallet') : how.gateway;
+        if (!pm) return bad('Paying online is not available right now. Use your wallet or try again later.');
+        ui.busy(b, true, how.wallet ? 'Buying' : 'Starting payment');
+        const r = await App.api('/agent/orders', { method: 'POST', body: { data_bundle_id: plan.id, recipient_number: number, payment_method: pm, sold_for: v, customer_name: $('#sl-name', body).value.trim() } });
         ui.busy(b, false);
         if (!r.ok) { if (r.code === 'pin_required') { if (await App.agentPin()) b.click(); return; } return bad(r.error); }
+        if (r.data.authorization_url) {
+          const m = App.netMeta(net.slug);
+          App.checkout.follow({ service: 'data', title: plan.size_label || plan.label, number, amount: Number(plan.price), country: 'NG', symbol: A.cc().symbol, badge: { tag: m.tag, bg: m.bg, fg: m.fg, name: net.name } }, r.data);
+          V.sell(body);
+          return;
+        }
         App.native.haptic('success');
         ui.toast(`Done. Your profit: ${A.money(v - Number(plan.price))}`, 'ok');
         V.sell(body);
@@ -199,15 +209,16 @@
     },
 
     topup(body, url) {
+      const tmin = Math.max(Number(A.cc().topup_min) || 1, App.onlineMin()), tmax = Number(A.cc().topup_max) || 1000000;
       const s = ui.sheet({});
-      s.set(`<h3 class="sheet-title">Top up agent wallet</h3><p class="sheet-sub">Add money by bank transfer. Between ${A.money(A.cc().topup_min)} and ${A.money(A.cc().topup_max)}.</p>
+      s.set(`<h3 class="sheet-title">Top up agent wallet</h3><p class="sheet-sub">Pay online by bank transfer. Between ${A.money(tmin)} and ${A.money(tmax)}.</p>
         <div class="amts">${[20, 50, 100, 200].map((n) => n * (A.code() === 'NG' ? 50 : 1)).map((n) => `<button class="amt tap" data-amt="${n}">${A.money(n)}</button>`).join('')}</div>
-        ${A.field('tu-amt', 'Amount (' + A.cc().symbol + ')', A.input('tu-amt', `type="number" inputmode="decimal" min="${A.cc().topup_min}" max="${A.cc().topup_max}" step="0.01" placeholder="0.00"`))}
+        ${A.field('tu-amt', 'Amount (' + A.cc().symbol + ')', A.input('tu-amt', `type="number" inputmode="decimal" min="${tmin}" max="${tmax}" step="0.01" placeholder="0.00"`))}
         <div id="tu-msg"></div><div class="btn-col"><button class="btn btn-primary tap" id="tu-go">Continue to payment</button></div>`);
       s.el.addEventListener('click', (e) => { const c = e.target.closest('[data-amt]'); if (c) $('#tu-amt', s.el).value = c.dataset.amt; });
       $('#tu-go', s.el).addEventListener('click', async (e) => {
         const b = e.currentTarget, amt = Number($('#tu-amt', s.el).value), m = $('#tu-msg', s.el);
-        if (!(amt >= A.cc().topup_min && amt <= A.cc().topup_max)) { m.innerHTML = `<div class="err-msg">Enter an amount between ${A.money(A.cc().topup_min)} and ${A.money(A.cc().topup_max)}.</div>`; return; }
+        if (!(amt >= tmin && amt <= tmax)) { m.innerHTML = `<div class="err-msg">Enter an amount between ${A.money(tmin)} and ${A.money(tmax)}.</div>`; return; }
         const gw = await App.pickGateway(amt);
         if (gw === undefined) return;                                   // cancelled
         const before = S.agentWallet ? Number(S.agentWallet.balance) : 0;
@@ -339,12 +350,14 @@
       body.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-up]'); if (!b) return;
         const plan = options.find((x) => x.key === b.dataset.up);
-        const gw = await App.pickGateway(plan.upgrade_price);
-        if (gw === undefined) return;
-        ui.busy(b, true, 'Starting payment');
-        const x = await App.api('/agent/plan/upgrade', { method: 'POST', body: Object.assign({ plan: plan.key }, gw ? { gateway: gw } : {}) });
+        const how = await App.payChoice({ amount: plan.upgrade_price, wallets: ['agent_wallet', 'wallet'], title: `Upgrade to ${plan.name}` });
+        if (!how) return;
+        const gw = how.gateway;
+        ui.busy(b, true, how.wallet ? 'Paying' : 'Starting payment');
+        const x = await App.api('/agent/plan/upgrade', { method: 'POST', body: Object.assign({ plan: plan.key }, how.wallet ? { payment_method: how.wallet } : gw ? { gateway: gw } : {}) });
         ui.busy(b, false);
         if (!x.ok) return ui.toast(x.error, 'err');
+        if (x.data.paid) { App.native.haptic('success'); ui.toast(`You are now on the ${plan.name} plan`, 'ok'); App.refreshData(); body.innerHTML = ui.skel(3); return V.upgrade(body); }
         let ref = x.data.reference || null;
         if (!ref) { try { ref = new URL(x.data.authorization_url).searchParams.get('transaction_reference'); } catch (_) {} }
         const sheet = ui.sheet({ onClose: () => { App.refreshData(); body.innerHTML = ui.skel(3); V.upgrade(body); } });

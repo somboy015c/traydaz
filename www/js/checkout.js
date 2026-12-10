@@ -72,20 +72,21 @@
       const sym = cart.symbol || App.country.get().symbol;
       const price = Number(cart.amount);
       const gws = App.gatewaysFor(price);
-      const many = gws.length > 1;
-      const gwList = gws.length ? gws : [{ key: 'payaza', label: '' }];            // none listed: the server decides and explains
-      const methods = gwList.map((g) => agent
-        ? { v: g.key, t: 'Pay directly', sub: (g.method || 'Bank transfer') + (many && g.label ? ' · ' + g.label : ''), off: false }
-        : { v: g.key, t: g.method || 'Bank transfer', sub: g.key === 'asbify' ? 'Pay into a one-time account' : g.label && many ? 'Pay with ' + g.label : 'Pay securely', off: false });
-      if (agent) {
-        const aw = S.agentWallet ? S.agentWallet.balance : 0, cw = S.wallet ? S.wallet.balance : 0;
-        methods.unshift({ v: 'customer_wallet', t: 'Customer wallet', sub: fmt.money(cw, sym), off: !(S.wallet && cw >= price) });
-        methods.unshift({ v: 'agent_wallet', t: 'Agent wallet', sub: fmt.money(aw, sym), off: !(S.agentWallet && aw >= price) });
-      } else if (logged) {
-        const usable = App.walletUsable() && cart.country === (S.user && S.user.country);
-        methods.unshift({ v: 'wallet', t: 'Wallet', sub: usable ? fmt.money(S.wallet.balance, S.wallet.symbol || sym) + (S.wallet.balance >= price ? '' : ' · too low, add money in Settings') : 'Only for ' + ((S.countries.find((c) => c.code === (S.user && S.user.country)) || {}).name || 'your country') + ' orders', off: !(usable && S.wallet.balance >= price) });
-      }
-      const first = (methods.find((m) => !m.off) || methods[0]).v;
+      let methods = [];
+      const buildMethods = () => {
+        methods = App.onlineOptions(price, sym);
+        if (agent) {
+          const aw = S.agentWallet ? S.agentWallet.balance : 0, cw = S.wallet ? S.wallet.balance : 0;
+          methods.unshift({ v: 'customer_wallet', t: 'Customer wallet', sub: fmt.money(cw, sym), off: !(S.wallet && cw >= price) });
+          methods.unshift({ v: 'agent_wallet', t: 'Agent wallet', sub: fmt.money(aw, sym), off: !(S.agentWallet && aw >= price) });
+        } else if (logged) {
+          const usable = App.walletUsable() && cart.country === (S.user && S.user.country);
+          methods.unshift({ v: 'wallet', t: 'Wallet', sub: usable ? fmt.money(S.wallet.balance, S.wallet.symbol || sym) : 'Only for ' + ((S.countries.find((c) => c.code === (S.user && S.user.country)) || {}).name || 'your country') + ' orders', off: !(usable && S.wallet.balance >= price), fixed: !usable });
+        }
+      };
+      buildMethods();
+      const many = methods.filter((m) => m.online).length > 1;
+      const first = ((methods.find((m) => !m.off) || methods[0]) || {}).v || null;
       const showPay = logged || many;
 
       const guestBlock = logged ? '' : S.guestEnabled ? `
@@ -105,11 +106,12 @@
             <div><b>${esc(cart.title)}</b><small>${esc(cart.sub || '')}</small></div></div>
           <div class="sum">${(cart.rows || []).map(([l, v]) => `<div><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}<div class="tot"><span>Total</span><b>${fmt.money(price, sym)}</b></div></div>
           ${guestBlock}
-          ${showPay ? `<div class="h-sec" style="margin-top:20px">Pay with</div><div class="pay${methods.length >= 3 ? ' three' : ''}">${methods.map((x) => `<button class="${x.v === first ? 'on' : ''}" data-pm="${x.v}" ${x.off ? 'disabled' : ''}>${esc(x.t)}<small>${esc(x.sub)}</small></button>`).join('')}</div>` : ''}
+          ${showPay && !logged ? `<div class="h-sec" style="margin-top:20px">Pay with</div><div class="pay${methods.length >= 3 ? ' three' : ''}">${methods.map((x) => `<button class="${x.v === first ? 'on' : ''}" data-pm="${x.v}" ${x.off ? 'disabled' : ''}>${esc(x.t)}<small>${esc(x.off && x.why ? x.why : x.sub)}</small></button>`).join('')}</div>` : ''}
+          ${!logged && !methods.some((m) => !m.off) ? `<div class="err-msg" style="margin-top:14px">${esc((methods[0] && methods[0].why) || 'Paying online is not available right now.')}. Log in to pay from your wallet.</div>` : ''}
           <p class="note" style="margin-top:14px"><b>Double-check the details.</b> Once your order is placed and paid for, it cannot be undone or refunded.</p>
           <div id="ckErr"></div>
         </div>
-        ${logged || S.guestEnabled ? `<div class="btn-col" id="ckFoot" style="margin-top:0"><button class="btn btn-primary tap" id="ckPay">Pay ${fmt.money(price, sym)}</button></div>` : `<div class="btn-col" style="margin-top:0"><button class="btn btn-primary tap" id="ck-login">Log in or sign up</button></div>`}`);
+        ${logged || S.guestEnabled ? `<div class="btn-col" id="ckFoot" style="margin-top:0"><button class="btn btn-primary tap" id="ckPay" ${!logged && !methods.some((m) => !m.off) ? 'disabled' : ''}>${logged ? 'Continue to payment' : 'Pay ' + fmt.money(price, sym)}</button></div>` : `<div class="btn-col" style="margin-top:0"><button class="btn btn-primary tap" id="ck-login">Log in or sign up</button></div>`}`);
 
       let method = first;
       App.digits(page, '#g-phone', App.country.get().phone_digits);
@@ -121,8 +123,58 @@
       const pay = $('#ckPay', page); if (!pay) return;
       const err = (t) => { $('#ckErr', page).innerHTML = `<div class="err-msg">${esc(t)}</div>`; App.native.haptic('error'); };
 
+      /* Signed in: the payment methods come first, in a sheet. The wallet can be picked only when it covers the amount. */
+      const chooseMethod = () => new Promise((resolve) => {
+        if (App._payOpen) return resolve(null);                  // a quick double tap must not open two sheets
+        App._payOpen = true;
+        const _res = resolve; resolve = (v) => { App._payOpen = false; _res(v); };
+        let pick = null, done = false;
+        const sh = ui.sheet({ onClose: () => { if (!done) resolve(null); } });
+        const rows = () => methods.map((x) => {
+          const wal = /wallet/.test(x.v);
+          const low = wal && x.off;
+          if (x.off && !low) return `<button class="pm-row tap" data-pmv="${x.v}" aria-disabled="true"><span class="pm-ic">${ui.art('bank')}</span><span class="pm-tx"><b>${esc(x.t)}</b><small>${esc(x.sub)}</small><em>${esc(x.why || '')}</em></span><span class="pm-radio"><i></i></span></button>`;
+          return `<button class="pm-row tap${x.v === pick ? ' on' : ''}" data-pmv="${x.v}" ${x.off ? 'aria-disabled="true"' : ''}>
+            <span class="pm-ic">${ui.art(wal ? 'wallet' : 'bank')}</span>
+            <span class="pm-tx"><b>${esc(x.t)}</b><small>${esc(x.sub)}</small>${low && !x.fixed ? `<em>Balance is less than ${fmt.money(price, sym)}</em>` : x.off && x.why ? `<em>${esc(x.why)}</em>` : ''}</span>
+            ${low && !x.fixed ? `<span class="pm-add" data-pm-add="${x.v}">Add money</span>` : `<span class="pm-radio"><i></i></span>`}
+          </button>`;
+        }).join('');
+        const draw = () => {
+          sh.set(`<h3 class="sheet-title">How do you want to pay?</h3>
+            <p class="pm-amt">Amount to pay <b>${fmt.money(price, sym)}</b></p>
+            <div class="pm-list">${rows()}</div>
+            <div class="btn-col" style="margin-top:16px"><button class="btn btn-primary tap" id="pmGo" ${pick ? '' : 'disabled'}>Pay ${fmt.money(price, sym)}</button></div>`);
+          $('#pmGo', sh.el).addEventListener('click', () => { done = true; sh.close(); resolve(pick); });
+        };
+        const relabel = () => {
+          methods.forEach((x) => {
+            if (x.v === 'wallet' && !x.fixed) { const usable = App.walletUsable(); const bal = S.wallet ? Number(S.wallet.balance) : 0; x.sub = fmt.money(bal, (S.wallet && S.wallet.symbol) || sym); x.off = !(usable && bal >= price); }
+            if (x.v === 'agent_wallet') { const bal = S.agentWallet ? Number(S.agentWallet.balance) : 0; x.sub = fmt.money(bal, sym); x.off = !(bal >= price); }
+            if (x.v === 'customer_wallet') { const bal = S.wallet ? Number(S.wallet.balance) : 0; x.sub = fmt.money(bal, sym); x.off = !(bal >= price); }
+          });
+          if (!pick || (methods.find((m) => m.v === pick) || {}).off) pick = (methods.find((m) => !m.off) || {}).v || null;
+        };
+        relabel(); draw();
+        sh.el.addEventListener('click', (e) => {
+          const add = e.target.closest('[data-pm-add]');
+          if (add) { e.stopPropagation(); done = true; sh.close(); resolve(null); setTimeout(() => (add.dataset.pmAdd === 'agent_wallet' ? App.agent.dashboard() : App.actions.fund()), 300); return; }
+          const r = e.target.closest('[data-pmv]');
+          if (r && r.getAttribute('aria-disabled') !== 'true') { pick = r.dataset.pmv; App.native.haptic('light'); draw(); }
+        });
+        // Fresh balances, so the wallet is offered only when it really covers the amount.
+        Promise.all([App.api('/wallet'), agent ? App.api('/agent/wallet') : Promise.resolve({ ok: false })]).then(([w, aw]) => {
+          if (sh.closed) return;
+          if (w.ok) S.wallet = w.data.data || w.data;
+          if (aw.ok) S.agentWallet = aw.data.data || aw.data;
+          relabel(); draw();
+        });
+      });
+
       pay.addEventListener('click', async () => {
         $('#ckErr', page).innerHTML = '';
+        if (logged) { if (!methods.some((m) => m.online)) { await App.ensureGateways(); buildMethods(); } const m = await chooseMethod(); if (!m) return; method = m; }
+        else if (!method || (methods.find((m) => m.v === method) || {}).off) return err((methods[0] && methods[0].why ? methods[0].why + '.' : 'Paying online is not available right now.') + ' Log in to pay from your wallet.');
         let guest = null;
         if (!logged) {
           guest = { first: $('#g-first', page).value.trim(), last: $('#g-last', page).value.trim(), email: $('#g-email', page).value.trim(), phone: $('#g-phone', page).value.trim() };
@@ -153,6 +205,13 @@
     const cart = { service: order.service || 'data', title: order.size || order.bundle_size || order.item || 'Order', number: order.number || order.recipient_number, amount: order.amount, country: order.country || S.country, symbol: sym, badge: { tag: m.tag, bg: m.bg, fg: m.fg, name: order.network } };
     const page = App.nav.push(`<button class="back tap" data-back aria-label="Back">${ui.icon('arrow-left')}</button><div class="page-body" id="ckBody"><h1>Payment</h1></div>`);
     track(page, cart, { order: { id: order.id, status: order.status }, authorization_url: url, reference: ref }, !logged, null, App.gatewaysFor(order.amount), sym);
+  };
+
+  /* Follow an order that another screen created (e.g. the agent Sell tab paying online): same payment page and tracking. */
+  App.checkout.follow = (cart, data) => {
+    const sym = cart.symbol || App.country.get().symbol;
+    const page = App.nav.push(`<button class="back tap" data-back aria-label="Back">${ui.icon('arrow-left')}</button><div class="page-body" id="ckBody"><h1>Payment</h1></div>`);
+    track(page, cart, data, false, null, App.gatewaysFor(cart.amount), sym);
   };
 
   /* Creates the order. Returns the API result: { order, authorization_url, reference }. */

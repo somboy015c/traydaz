@@ -68,7 +68,7 @@
               <button data-act="reload" id="reloadBal" aria-label="Refresh balance">${ui.icon('refresh')}</button></span>
             <span class="wc-chip">NGN</span>
           </div>
-          <div class="wc-amt">${hide ? '₦ ••••••' : S.wallet ? fmt.money(S.wallet.balance, S.wallet.symbol) : fmt.money(0, c.symbol)}</div>
+          <div class="wc-amt" id="wcAmt">${hide ? '₦ ••••••' : S.wallet ? fmt.money(S.wallet.balance, S.wallet.symbol) : fmt.money(0, c.symbol)}</div>
           <div class="wc-row">
             <span class="wc-sub">Add money once, pay for anything</span>
             <button class="wc-add tap" data-act="fund">${ui.icon('plus')}Add money</button>

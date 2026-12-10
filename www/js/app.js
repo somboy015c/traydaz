@@ -69,10 +69,22 @@
   Object.assign(App.actions, {
     theme: () => App.setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
     agent: () => App.agent.open(),
+    // Refresh only the balance: the icon spins while it loads, then the amount changes in place (no screen redraw).
     reload: async () => {
-      const b = document.getElementById('reloadBal'); if (b) b.classList.add('rotating');
-      try { await App.refreshData(); ui.toast('Balance updated', 'ok'); } catch (_) { ui.toast('Could not refresh. Check your connection.', 'err'); }
-      const n = document.getElementById('reloadBal'); if (n) n.classList.remove('rotating');
+      const b = document.getElementById('reloadBal');
+      if (!b || b.classList.contains('rotating')) return;
+      b.classList.add('rotating');
+      const [w] = await Promise.all([App.api('/wallet'), App.sleep(700)]);
+      b.classList.remove('rotating');
+      if (!w.ok) return ui.toast('Could not refresh. Check your connection.', 'err');
+      S.wallet = w.data.data || w.data;
+      if (App.isAgent()) App.api('/agent/wallet').then((aw) => { if (aw.ok) S.agentWallet = aw.data.data || aw.data; });
+      const amt = document.getElementById('wcAmt');
+      if (amt && !App.store.get('hide_balance', false)) {
+        amt.textContent = App.fmt.money(S.wallet.balance, S.wallet.symbol);
+        amt.classList.remove('bump'); void amt.offsetWidth; amt.classList.add('bump');
+      }
+      App.native.haptic('light');
     },
     reloadOrders: async () => {
       const b = document.getElementById('reloadOrd'); if (b) b.classList.add('rotating');
@@ -125,6 +137,65 @@
     ['home', 'me'].forEach((n) => { if (rendered[n] && $('#tab-' + n).classList.contains('on')) App.refresh(n, true); });
   };
   App.onSessionLost = (code) => { ui.toast(code === 'idle_timeout' ? 'You were signed out after a while of not using the app. Please log in again.' : 'You were logged out. Please log in again.'); ['home', 'orders', 'me'].forEach((n) => rendered[n] && App.refresh(n, true)); };
+
+  /* ---------- keep the field being typed in above the keyboard ---------- */
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (!el.matches || !el.matches('input:not([type=checkbox]):not([type=radio]), textarea, select')) return;
+    setTimeout(() => { if (document.activeElement === el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 350);
+  });
+
+  /* ---------- offline notice: a slim bar while there's no connection; everything refreshes once it's back ---------- */
+  const netBar = document.createElement('div');
+  netBar.id = 'netBar'; netBar.setAttribute('role', 'status'); netBar.setAttribute('aria-live', 'polite');
+  netBar.innerHTML = `${ui.icon('wifi-off')}<span>You're offline. We'll reconnect automatically.</span>`;
+  document.body.appendChild(netBar);
+  let wasOffline = false;
+  const setOnline = (on) => {
+    document.documentElement.classList.toggle('is-offline', !on);
+    if (!on) { wasOffline = true; return; }
+    if (!wasOffline) return;
+    wasOffline = false;
+    ui.toast('Back online', 'ok');
+    if (!(S.gateways || []).length) App.loadPublic();
+    App.refreshData();
+    App.markStale('home', 'orders', 'me');
+    const active = ($('.tab.on') || {}).id; if (active) App.refresh(active.replace('tab-', ''), true);
+  };
+  window.addEventListener('offline', () => setOnline(false));
+  window.addEventListener('online', () => setOnline(true));
+  if (P.Network) {
+    Promise.resolve(P.Network.addListener('networkStatusChange', (st) => setOnline(!!st.connected))).catch(() => {});
+    Promise.resolve(P.Network.getStatus()).then((st) => st && !st.connected && setOnline(false)).catch(() => {});
+  } else if (navigator.onLine === false) setOnline(false);
+
+  /* ---------- pull to refresh on Home, Orders and Me ---------- */
+  const PULL = { home: () => App.refreshData().then(() => App.refresh('home', true)), orders: () => App.actions.reloadOrders(), me: () => App.refreshData().then(() => App.refresh('me', true)) };
+  Object.keys(PULL).forEach((name) => {
+    const root = document.getElementById('tab-' + name); if (!root) return;
+    const ind = document.createElement('div'); ind.className = 'ptr'; ind.innerHTML = ui.icon('refresh');
+    root.parentNode.appendChild(ind);
+    let y0 = null, dy = 0, busy = false;
+    const reset = () => { ind.style.transform = ''; ind.style.opacity = ''; ind.classList.remove('ready'); };
+    root.addEventListener('touchstart', (e) => { if (busy || root.scrollTop > 0 || !root.classList.contains('on') || App.nav.stack.length) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; }, { passive: true });
+    root.addEventListener('touchmove', (e) => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      if (root.scrollTop > 0) { y0 = null; reset(); return; }
+      const d = Math.min(90, dy * 0.5);
+      ind.style.opacity = String(Math.min(1, d / 50));
+      ind.style.transform = `translate(-50%, ${d}px) rotate(${d * 4}deg)`;
+      const ready = d >= 60; if (ready !== ind.classList.contains('ready')) { ind.classList.toggle('ready', ready); if (ready) App.native.haptic('light'); }
+    }, { passive: true });
+    root.addEventListener('touchend', async () => {
+      if (y0 === null) return; y0 = null;
+      if (!ind.classList.contains('ready')) { reset(); return; }
+      if (!App.session.loggedIn && name !== 'orders') { reset(); return; }
+      busy = true; ind.classList.add('spin'); ind.style.transform = 'translate(-50%, 60px)';
+      try { await PULL[name](); } catch (_) {}
+      busy = false; ind.classList.remove('spin'); reset();
+    });
+  });
 
   const parts = (v) => String(v).replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
   const newer = (a, b) => { const x = parts(a), y = parts(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
