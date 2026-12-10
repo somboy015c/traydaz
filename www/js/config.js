@@ -7,7 +7,7 @@ window.TDZ = {
   WHATSAPP: '2348135113960',
   PHONE: '+2348135113960',
   EMAIL: 'hello@traydaz.com.ng',
-  REPO: 'asbarde2015/traydaz_app',                                  // filled in automatically by the release workflow
+  REPO: 'somboy015c/traydaz',                                  // filled in automatically by the release workflow
   APK_NAME: 'Traydaz.apk',
   MIN_SPLASH_MS: 2600,
   // Pictures used on the intro slides, home banners and agent screens. Swap in your own photos (keep the names, landscape works best).
