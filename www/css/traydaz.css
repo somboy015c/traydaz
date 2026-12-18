@@ -52,11 +52,11 @@ h1, h2, h3, h4, .page-title, .sheet-title, .sec-head h3, .wc-amt, .tk-size, .bun
 @keyframes spIn { from { opacity: 0; transform: scale(.7); } }
 /* One loop = 2.6s: write navy, write gold, draw the trace, pop the dots, hold, then fade and start again. */
 .sp-navy, .sp-gold, .sp-shine, .sp-trace { stroke-dasharray: 1; stroke-dashoffset: 1; }
-.sp-navy  { animation: spNavy 2.6s cubic-bezier(.6, 0, .3, 1) infinite; }
-.sp-shine { animation: spShine 2.6s ease infinite; }
-.sp-gold  { animation: spGoldK 2.6s cubic-bezier(.6, 0, .3, 1) infinite; }
-.sp-trace { animation: spTrace 2.6s ease infinite; }
-.sp-dot { transform-box: fill-box; transform-origin: center; animation: spDot 2.6s var(--spring) infinite; }
+.sp-navy  { animation: spNavy 1.5s cubic-bezier(.6, 0, .3, 1) infinite; }
+.sp-shine { animation: spShine 1.5s ease infinite; }
+.sp-gold  { animation: spGoldK 1.5s cubic-bezier(.6, 0, .3, 1) infinite; }
+.sp-trace { animation: spTrace 1.5s ease infinite; }
+.sp-dot { transform-box: fill-box; transform-origin: center; animation: spDot 1.5s var(--spring) infinite; }
 .sp-dot.d2 { animation-name: spDot2; }
 @keyframes spNavy  { 0% { stroke-dashoffset: 1; opacity: 1; } 26%, 84% { stroke-dashoffset: 0; opacity: 1; } 96%, 100% { stroke-dashoffset: 0; opacity: 0; } }
 @keyframes spShine { 0%, 18% { stroke-dashoffset: 1; opacity: 1; } 34%, 84% { stroke-dashoffset: 0; opacity: 1; } 96%, 100% { stroke-dashoffset: 0; opacity: 0; } }
@@ -485,3 +485,31 @@ select, .inp select { font-family: inherit; }
 .ptr.spin{opacity:1;transition:transform .2s}.ptr.spin .ic{animation:rspin .8s linear infinite}
 [data-theme=dark] .ptr{background:#0c2a55;color:#fff}
 @media (prefers-reduced-motion:reduce){.ptr.spin .ic{animation-duration:2s}}
+
+/* ---------- sharing ---------- */
+.tk-shr { margin-left: auto; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(2, 29, 67, .06); color: var(--muted); align-self: center; }
+.tk-shr .ic { width: 15px; height: 15px; }
+.tk-shr:active { background: #25D366; color: #fff; }
+[data-theme=dark] .tk-shr { background: rgba(255, 255, 255, .08); }
+.sh-share { position: absolute; z-index: 2; right: 16px; top: calc(var(--sat) + 10px); display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .25); color: var(--cf); font: 700 13px var(--body, inherit); }
+.sh-share .ic { width: 18px; height: 18px; }
+.share-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.share-opt { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 10px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.share-opt b { font-size: 14px; }
+.share-ic { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: rgba(2, 29, 67, .07); color: #021D43; }
+.share-ic .ic { width: 22px; height: 22px; }
+.share-opt.wa .share-ic { background: #25D366; color: #fff; }
+[data-theme=dark] .share-ic { background: rgba(255, 255, 255, .1); color: #fff; }
+.share-url { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: var(--bg2, rgba(2, 29, 67, .05)); color: var(--muted); font-size: 12px; word-break: break-all; user-select: all; }
+.share-plan-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.share-plan-btn .ic { width: 18px; height: 18px; }
+
+/* ---------- own account numbers on Add money ---------- */
+.ra-list { display: flex; flex-direction: column; gap: 10px; }
+.ra-row { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--bank); }
+.ra-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ra-bank { font-size: 12px; font-weight: 700; color: var(--muted); }
+.ra-no { font-size: 22px; letter-spacing: .06em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ra-tx small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.ra-copy { flex: none; width: auto; min-height: 40px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.ra-copy .ic { width: 16px; height: 16px; }

@@ -16,15 +16,18 @@
   App.esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /* ---------- storage (Capacitor Preferences, falls back to localStorage) ---------- */
-  const KEYS = ['token', 'user', 'onboarded', 'theme', 'haptics', 'guest_profile', 'guest_orders', 'hide_balance', 'country', 'countries_cache', 'lock', 'pin', 'last_bg', 'last_number'];
+  const KEYS = ['token', 'user', 'onboarded', 'theme', 'haptics', 'guest_profile', 'guest_orders', 'hide_balance', 'country', 'countries_cache', 'lock', 'pin', 'last_bg', 'last_number', 'lock_asked',
+    // Saved copies shown at once on launch while fresh data loads (cleared on sign-out where they're personal).
+    'cache_public', 'cache_services', 'cache_showcase', 'cache_wallet', 'cache_orders', 'cache_agent_wallet', 'cache_accounts'];
   const mem = {};
   App.store = {
     async init() {
-      for (const k of KEYS) {
+      // All at once: on a phone each read is a trip to the native side, so reading them one by one adds up.
+      await Promise.all(KEYS.map(async (k) => {
         try {
           mem[k] = P.Preferences ? (await P.Preferences.get({ key: 'tdz_' + k })).value : localStorage.getItem('tdz_' + k);
         } catch (_) { mem[k] = null; }
-      }
+      }));
     },
     get(k, def = null) { try { return mem[k] == null ? def : JSON.parse(mem[k]); } catch (_) { return def; } },
     set(k, v) {
@@ -86,6 +89,71 @@
     },
   };
 
+
+  /* ------------------------------------------------------------------
+   * Loading spinners for every button, automatically.
+   * When a tap on a button (or a form's submit) starts a server request, that button shows a spinner and
+   * can't be tapped again until the request ends. It only appears when the wait is noticeable (over 0.2s),
+   * so quick answers don't flicker. Buttons that already show their own spinner (setBtnLoading) are left
+   * alone, as are cards, tabs and chips. Add data-no-spin to any element to opt out.
+   * ------------------------------------------------------------------ */
+  (function () {
+    if (window.tdzAutoBusy) return;
+    var last = null;
+    var SKIP = '.tk,.ncard,.chip2,.nav button,.nav a,[role=tab],[data-quiet],[data-no-spin],.tk-shr,.share-opt,.pm-row,.sh-share,.back,[data-back],.eye,.pin-key,.key,.rotating';
+    var css = document.createElement('style');
+    css.textContent = '.tdz-busy{position:relative!important;color:transparent!important;pointer-events:none!important;cursor:progress!important}' +
+      '.tdz-busy>*{visibility:hidden!important}' +
+      '.tdz-busy::after{content:""!important;position:absolute!important;left:50%!important;top:50%!important;width:var(--busy-s,18px)!important;height:var(--busy-s,18px)!important;margin:calc(var(--busy-s,18px)/-2) 0 0 calc(var(--busy-s,18px)/-2)!important;border-radius:50%!important;border:2.5px solid var(--busy-c,currentColor)!important;border-right-color:transparent!important;background:none!important;opacity:1!important;transform:none!important;animation:tdz-busy-spin .7s linear infinite!important;visibility:visible!important;box-sizing:border-box!important}' +
+      '@keyframes tdz-busy-spin{to{transform:rotate(360deg)}}' +
+      '@media (prefers-reduced-motion:reduce){.tdz-busy::after{animation-duration:1.6s!important}}';
+    (document.head || document.documentElement).appendChild(css);
+  
+    function pick(el) {
+      if (!el || !el.closest) return null;
+      var b = el.closest('button, a.btn, [role=button], input[type=submit], input[type=button], .btn');
+      if (!b || b.matches(SKIP) || b.closest('[data-no-spin]')) return null;
+      return b;
+    }
+    document.addEventListener('click', function (e) { var b = pick(e.target); last = b ? { el: b, t: Date.now() } : null; }, true);
+    document.addEventListener('submit', function (e) {
+      var b = pick(e.submitter || (e.target.querySelector && e.target.querySelector('[type=submit]')));
+      if (b) last = { el: b, t: Date.now() };
+    }, true);
+  
+    function start(el) {
+      el._tdzBusy = (el._tdzBusy || 0) + 1;
+      if (el._tdzBusy > 1) return;
+      el._tdzBusyTimer = setTimeout(function () {
+        if (!el._tdzBusy || !el.isConnected) return;
+        var cs = getComputedStyle(el);
+        el.style.setProperty('--busy-c', cs.color);
+        el.style.setProperty('--busy-s', Math.max(12, Math.min(20, el.clientHeight - 14)) + 'px');
+        el.classList.add('tdz-busy');
+        el.setAttribute('aria-busy', 'true');
+      }, 200);
+    }
+    function stop(el) {
+      el._tdzBusy = Math.max(0, (el._tdzBusy || 1) - 1);
+      if (el._tdzBusy) return;
+      clearTimeout(el._tdzBusyTimer);
+      el.classList.remove('tdz-busy');
+      el.removeAttribute('aria-busy');
+    }
+  
+    /** Wraps one request: shows the spinner on the button that started it (if any). */
+    window.tdzAutoBusy = function (promise) {
+      var el = last && Date.now() - last.t < 1500 ? last.el : null;
+      if (!el || !el.isConnected || el.disabled || el.classList.contains('is-loading') || el.classList.contains('is-busy') || el.classList.contains('rotating') || el.getAttribute('aria-busy') === 'true' && !el._tdzBusy) return promise;
+      var r = el.getBoundingClientRect();
+      if (r.width * r.height > 48000) return promise;   // a big card, not a button
+      start(el);
+      var done = function () { stop(el); };
+      Promise.resolve(promise).then(done, done);
+      return promise;
+    };
+  })();
+
   /* ---------- API client ---------- */
   App.api = async (path, { method = 'GET', body, query, auth = true, form } = {}) => {
     let url = cfg.API_BASE + path;
@@ -131,12 +199,14 @@
     }
     return { ok: true, status: res.status, data, error: null };
   };
+  // Every request shows a spinner on the button that started it (see the loading-spinner block above).
+  { const raw = App.api; App.api = (path, opts) => window.tdzAutoBusy(raw(path, opts)); }
 
   /* ---------- session ---------- */
   App.session = {
     load() { App.state.token = App.store.get('token'); App.state.user = App.store.get('user'); },
     save(token, user) { App.state.token = token; App.state.user = user; App.store.set('token', token); App.store.set('user', user); },
-    clear() { App.state.token = App.state.user = App.state.wallet = App.state.agentWallet = null; App.state.orders = null; App.store.remove('token'); App.store.remove('user'); App.store.remove('lock'); App.store.remove('pin'); App.state.locked = false; },
+    clear() { App.state.token = App.state.user = App.state.wallet = App.state.agentWallet = null; App.state.orders = null; App.store.remove('token'); App.store.remove('user'); App.store.remove('lock'); App.store.remove('pin'); ['cache_wallet', 'cache_orders', 'cache_agent_wallet', 'cache_services', 'cache_accounts'].forEach((k) => App.store.remove(k)); App.state.locked = false; },
     get loggedIn() { return !!App.state.token; },
   };
 
@@ -225,6 +295,54 @@
       };
     });
   };
+  /** How long a plan lasts, in words: the server's label ("12 hours", "1 day", "30 days"), else worked out from the days. */
+  App.validity = (b) => (b && b.validity_label) || (b && b.validity_days ? (Number(b.validity_days) === 1 ? '1 day' : b.validity_days + ' days') : '');
+
+  /* ---------- sharing plans and stores (WhatsApp or copy link; links open the website's checkout) ---------- */
+  App.share = {
+    planLink: (b, slug) => ((window.TDZ && window.TDZ.SITE) || 'https://traydaz.com.ng') + '/network?n=' + encodeURIComponent(slug) + '&plan=' + encodeURIComponent(b.id),
+    storeLink: (slug) => ((window.TDZ && window.TDZ.SITE) || 'https://traydaz.com.ng') + '/network?n=' + encodeURIComponent(slug),
+    planText(b, slug) {
+      const name = App.netMeta(slug).name, d = App.validity(b);
+      const bits = [b.plan_type, d].filter(Boolean).join(', ');
+      return `${name} ${App.ui.size ? App.ui.size(b.label || b.size_label) : (b.label || b.size_label)}${bits ? ' (' + bits + ')' : ''} for ₦${Number(b.price).toLocaleString('en-NG', { maximumFractionDigits: Number(b.price) % 1 ? 2 : 0 })} on Traydaz. Buy it here:`;
+    },
+    storeText: (slug) => `Cheap ${App.netMeta(slug).name} data plans and airtime on Traydaz, delivered in seconds:`,
+    async copy(text) {
+      try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (_) {}
+      const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:-100px;opacity:0';
+      document.body.appendChild(t); t.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (_) {}
+      t.remove(); return ok;
+    },
+    /* Opens WhatsApp (the app when installed) with the message ready to send. */
+    whatsapp(text, url) {
+      const wa = 'https://wa.me/?text=' + encodeURIComponent(text + ' ' + url);
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) window.location.href = wa;   // Android hands wa.me to the WhatsApp app
+      else window.open(wa, '_blank', 'noopener');
+    },
+    /* Bottom sheet: WhatsApp, Copy link, and the link itself. */
+    open({ title, sub, text, url }) {
+      const ui = App.ui, esc = App.esc, s = ui.sheet({});
+      s.set(`<h3 class="sheet-title">${esc(title)}</h3>${sub ? `<p class="sheet-sub">${esc(sub)}</p>` : ''}
+        <div class="share-grid">
+          <button class="share-opt wa tap" data-sh="wa"><span class="share-ic">${ui.icon('whatsapp')}</span><b>WhatsApp</b></button>
+          <button class="share-opt tap" data-sh="copy"><span class="share-ic">${ui.icon('link')}</span><b>Copy link</b></button>
+        </div>
+        <div class="share-url" aria-label="Link">${esc(url)}</div>`);
+      s.el.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-sh]'); if (!b) return;
+        App.native.haptic('light');
+        if (b.dataset.sh === 'wa') { App.share.whatsapp(text, url); s.close(); return; }
+        const ok = await App.share.copy(url);
+        ui.toast(ok ? 'Link copied. Paste it anywhere to share.' : 'Could not copy the link.', ok ? 'ok' : 'err');
+        if (ok) s.close();
+      });
+    },
+    plan(b, slug) { App.share.open({ title: 'Share this plan', sub: App.share.planText(b, slug).replace(/ Buy it here:$/, ''), text: App.share.planText(b, slug), url: App.share.planLink(b, slug) }); },
+    store(slug) { const n = App.netMeta(slug).name; App.share.open({ title: `Share the ${n} store`, sub: `Every ${n} plan and airtime, with today's prices.`, text: App.share.storeText(slug), url: App.share.storeLink(slug) }); },
+  };
+
   /* The gateway list is fetched at start-up; if that failed (offline), try again before showing a payment choice. */
   /* The smallest amount that can be paid online right now (the lowest gateway minimum), or 0 when none is listed. */
   App.onlineMin = () => { const m = (App.state.gateways || []).map((g) => Number(g.min_amount) || 0); return m.length ? Math.min(...m) : 0; };

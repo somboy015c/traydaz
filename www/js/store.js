@@ -24,9 +24,9 @@
     const perGb = b.size_mb >= 1024 ? Math.round(b.price / (b.size_mb / 1024)) : null;
     const badge = b.badge || b.deal_label || (b.is_deal ? 'Hot' : '');
     return `<button class="tk tap" data-plan="${b.id}" data-net="${esc(slug)}" style="--i:${i || 0};--a:${m.bg};--af:${m.fg}">
-      <span class="tk-top"><span class="tk-net"><img src="${esc(m.logo || '')}" alt="" />${esc(m.name)}</span>${badge ? `<span class="tk-badge">${esc(badge)}</span>` : ''}</span>
+      <span class="tk-top"><span class="tk-net"><img src="${esc(m.logo || '')}" alt="" />${esc(m.name)}</span><span class="tk-shr" role="button" tabindex="0" aria-label="Share this plan">${ui.icon('share')}</span>${badge ? `<span class="tk-badge">${esc(badge)}</span>` : ''}</span>
       <span class="tk-size">${esc(App.ui.size ? App.ui.size(b.label) : b.label)}</span>
-      <span class="tk-meta">${esc([b.plan_type, days(b.validity_days)].filter(Boolean).join(', '))}</span>
+      <span class="tk-meta">${esc([b.plan_type, App.validity(b)].filter(Boolean).join(', '))}</span>
       <span class="tk-stub"><b>${naira(b.price)}</b>${b.compare_at_price > b.price ? `<s>${naira(b.compare_at_price)}</s>` : perGb ? `<em>${naira(perGb)}/GB</em>` : ''}</span>
     </button>`;
   };
@@ -56,8 +56,13 @@
 
     async deals() {
       if (S.showcase && Date.now() - S.showcase.at < 60000) return S.showcase.data;
+      if (S.showcase && S.showcase.at === 0 && !App.netStore._dealsLoading) {   // saved from last time: show it now, refresh behind it
+        App.netStore._dealsLoading = true;
+        App.api('/showcase', { auth: App.session.loggedIn }).then((r) => { App.netStore._dealsLoading = false; if (r.ok) { S.showcase = { at: Date.now(), data: r.data }; App.store.set('cache_showcase', r.data); } });
+        return S.showcase.data;
+      }
       const r = await App.api('/showcase', { auth: App.session.loggedIn });
-      if (r.ok) S.showcase = { at: Date.now(), data: r.data };
+      if (r.ok) { S.showcase = { at: Date.now(), data: r.data }; App.store.set('cache_showcase', r.data); }
       return r.ok ? r.data : { deals: [], banners: [] };
     },
 
@@ -71,12 +76,21 @@
       S.dealsById = {}; list.forEach((b) => { S.dealsById[b.id] = b; });
     },
 
+    /* The share icon on a ticket. */
+    shareTicket(el) {
+      if (!el) return;
+      const slug = el.dataset.net, id = el.dataset.plan;
+      let { plan } = findPlan(slug, id);
+      if (!plan && S.dealsById && S.dealsById[id]) plan = S.dealsById[id];
+      if (plan) App.share.plan(plan, slug); else ui.toast('That plan is no longer on sale.', 'err');
+    },
+
     /* Tapping any ticket anywhere. */
     tapTicket(el) {
       const slug = el.dataset.net, id = el.dataset.plan;
       const go = () => {
         let { net, plan } = findPlan(slug, id);
-        if (!plan && S.dealsById && S.dealsById[id]) { const d = S.dealsById[id]; plan = { id: d.id, label: d.label, plan_type: d.plan_type, validity_days: d.validity_days, price: d.price }; }
+        if (!plan && S.dealsById && S.dealsById[id]) { const d = S.dealsById[id]; plan = { id: d.id, label: d.label, plan_type: d.plan_type, validity_days: d.validity_days, validity_hours: d.validity_hours, validity_label: d.validity_label, price: d.price }; }
         if (!net) net = { slug, name: meta(slug).name, tag: meta(slug).tag };
         if (plan) App.screens.shop.buyData(net, plan); else ui.toast('That plan is no longer on sale. Pull to refresh.', 'err');
       };
@@ -93,6 +107,7 @@
       const page = App.nav.push(`
         <div class="sh" style="--c1:${m.bg};--c2:${m.bg2 || m.bg};--cf:${m.fg}">
           <button class="back tap" data-back aria-label="Back">${ui.icon('arrow-left')}</button>
+          <button class="sh-share tap" data-share-store="${esc(slug)}" aria-label="Share the ${esc(m.name)} store">${ui.icon('share')}<span>Share</span></button>
           <img class="sh-water" src="${esc(m.logo || '')}" alt="" aria-hidden="true" />
           <div class="sh-id"><span class="sh-logo"><img src="${esc(m.logo || '')}" alt="" /></span><div class="sh-name">${esc(m.name)}</div></div>
           <p class="sh-line">${esc(m.line || '')}</p>
@@ -182,6 +197,9 @@
 
   // Tickets and network cards work from any screen.
   document.addEventListener('click', (e) => {
+    const sh = e.target.closest('.tk-shr');
+    if (sh) { e.preventDefault(); e.stopPropagation(); App.native.haptic('light'); App.netStore.shareTicket(sh.closest('.tk[data-plan]')); return; }
+    const ss = e.target.closest('[data-share-store]'); if (ss) { App.native.haptic('light'); App.share.store(ss.dataset.shareStore); return; }
     const t = e.target.closest('.tk[data-plan]'); if (t) { App.native.haptic('light'); App.netStore.tapTicket(t); return; }
     const c = e.target.closest('[data-store]'); if (c) { App.native.haptic('light'); App.netStore.open(c.dataset.store); }
   });

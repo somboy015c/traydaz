@@ -117,6 +117,7 @@
     const r = await App.api('/settings/public', { auth: false });
     if (r.ok) {
       S.guestEnabled = !!r.data.guest_checkout_enabled; S.gateways = r.data.payment_gateways || [];
+      App.store.set('cache_public', { guest: S.guestEnabled, gateways: S.gateways, links: r.data.app_links || {} });
       // Store links come from Admin > Settings (the same ones the website's badges use).
       const L = r.data.app_links || {};
       if (L.play_store && !cfg.PLAY_STORE_URL) cfg.PLAY_STORE_URL = L.play_store;
@@ -128,11 +129,15 @@
 
   App.refreshData = async () => {
     if (!App.session.loggedIn) return;
-    const [me, w, o] = await Promise.all([App.api('/me'), App.api('/wallet'), App.api('/orders', { query: { per_page: 30 } })]);
+    // All at once (the agent wallet too, when we already know they're an agent), then kept on the phone so the
+    // next launch shows the dashboard straight away while fresh numbers load.
+    const wasAgent = App.isAgent();
+    const [me, w, o, aw0] = await Promise.all([App.api('/me'), App.api('/wallet'), App.api('/orders', { query: { per_page: 30 } }), wasAgent ? App.api('/agent/wallet') : null]);
     if (me.ok) { S.user = me.data.data || me.data; App.store.set('user', S.user); }
-    if (App.isAgent()) { const aw = await App.api('/agent/wallet'); if (aw.ok) S.agentWallet = aw.data.data || aw.data; }
-    if (w.ok) S.wallet = w.data.data || w.data;
-    if (o.ok) S.orders = o.data.data;
+    const aw = aw0 || (App.isAgent() ? await App.api('/agent/wallet') : null);
+    if (aw && aw.ok) { S.agentWallet = aw.data.data || aw.data; App.store.set('cache_agent_wallet', S.agentWallet); }
+    if (w.ok) { S.wallet = w.data.data || w.data; App.store.set('cache_wallet', S.wallet); }
+    if (o.ok) { S.orders = o.data.data; App.store.set('cache_orders', (S.orders || []).slice(0, 30)); }
     App.markStale('home', 'orders', 'me');
     ['home', 'me'].forEach((n) => { if (rendered[n] && $('#tab-' + n).classList.contains('on')) App.refresh(n, true); });
   };
@@ -206,7 +211,7 @@
       if (!r.ok) return null;
       const rel = await r.json(), v = String(rel.tag_name || '').replace(/^v/, '');
       if (!v || !newer(v, S.version) || !(rel.assets || []).some((a) => a.name === cfg.APK_NAME)) return null;
-      S.update = { version: v, url: `https://github.com/${cfg.REPO}/releases/latest/download/${cfg.APK_NAME}` };
+      S.update = { version: v, url: `${cfg.SITE || 'https://traydaz.com.ng'}/download` };   // our own address: the file's real location (GitHub) is never shown
       App.markStale('home');
       return S.update;
     } catch (_) { return null; }
@@ -228,18 +233,33 @@
     // The country the person chose (kept on the phone). First launch has none yet: onboarding asks.
     S.country = 'NG'; App.store.set('country', 'NG'); // Traydaz is Nigeria-only
     const cached = App.store.get('countries_cache'); if (cached && cached.length) S.countries = cached;
-    const warm = Promise.race([Promise.all([
-      App.country.load(), App.loadPublic(), App.refreshData(),
-    ]), sleep(4500)]);
-    await Promise.all([sleep(cfg.MIN_SPLASH_MS), warm]);
+
+    // Fast start: what the phone saved last time is shown at once; fresh data loads behind it.
+    const warmFromCache = () => {
+      const pub = App.store.get('cache_public');
+      if (pub) { S.guestEnabled = !!pub.guest; S.gateways = pub.gateways || []; }
+      const svc = App.store.get('cache_services');
+      if (svc && svc.data && !S.services.loaded) S.services = Object.assign({}, svc.data, { loaded: null, info: svc.info });   // shown now, reloaded below
+      const sc = App.store.get('cache_showcase'); if (sc && !S.showcase) S.showcase = { at: 0, data: sc };
+      if (App.session.loggedIn) {
+        S.wallet = S.wallet || App.store.get('cache_wallet') || null;
+        S.orders = S.orders || App.store.get('cache_orders') || null;
+        S.agentWallet = S.agentWallet || App.store.get('cache_agent_wallet') || null;
+      }
+      return !!(svc && svc.data && (!App.session.loggedIn || App.store.get('cache_wallet')));
+    };
+    const haveCache = warmFromCache();
+    // One round of requests, all at the same time (no second round after it).
+    const fresh = Promise.all([App.country.load(), App.loadPublic(), App.refreshData(), App.screens.shop.load(true)]).catch(() => null);
+    // Returning people: just long enough for the logo to draw. First launch: wait for the data (at most 3.5s).
+    await Promise.all([sleep(haveCache ? cfg.MIN_SPLASH_MS : 700), haveCache ? null : Promise.race([fresh, sleep(3500)])]);
 
     let after = 'home';
     if (!App.store.get('onboarded')) {
       $('#splash').classList.add('out');
-      after = await App.onboarding.run();                       // intro slides
+      after = await App.onboarding.run();                       // intro slides (the data keeps loading meanwhile)
+      await Promise.race([fresh, sleep(2500)]);
     }
-    // New country (or first run): load what depends on it before showing the main page.
-    await Promise.race([Promise.all([App.loadPublic(), App.session.loggedIn ? App.refreshData() : null, App.screens.shop.load()]), sleep(4000)]);
     // Signed-in people with the app lock on must unlock before they see anything.
     if (App.lock.enabled) { await App.lock.show(); }
     $('#main').hidden = false;
@@ -247,6 +267,16 @@
     $('#splash').classList.add('out');
     setTimeout(() => ($('#splash').hidden = true), 700);
     if (after === 'login') setTimeout(() => App.screens.login.open(), 250);
+    // When the fresh data lands, redraw what's on screen (only if the person is still looking at it).
+    if (haveCache) {
+      const spin = document.querySelector('#tab-home .wc-label button'); if (spin) spin.classList.add('rotating');
+      fresh.then(() => {
+        App.markStale('home', 'orders', 'me', 'shop');
+        const active = ($('.tab.on') || {}).id;
+        if (active && !App.nav.stack.length && !ui.sheets.length) App.refresh(active.replace('tab-', ''), true);
+        const sp = document.querySelector('#tab-home .wc-label button'); if (sp) sp.classList.remove('rotating');
+      });
+    }
     App.checkUpdate().then((u) => { if (u && cur === 'home') App.refresh('home', true); });
   })();
 })();

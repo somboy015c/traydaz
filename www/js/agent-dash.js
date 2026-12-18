@@ -101,7 +101,7 @@
         if (!cache[net.slug]) { const r = await App.api(`/networks/${net.id}/bundles`); cache[net.slug] = r.ok ? (r.data.data || []) : (net.bundles || []); }
         const list = cache[net.slug];
         plansEl.innerHTML = list.length ? list.map((b) => `<button class="sl-plan tap${plan && plan.id === b.id ? ' on' : ''}" data-sp="${b.id}" data-quiet="1">
-            <b>${esc(b.size_label || b.label)}</b><small>${esc([b.plan_type, b.validity_days ? b.validity_days + ' days' : ''].filter(Boolean).join(', '))}</small><span>${A.money(b.price)}</span></button>`).join('')
+            <b>${esc(b.size_label || b.label)}</b><small>${esc([b.plan_type, App.validity(b)].filter(Boolean).join(', '))}</small><span>${A.money(b.price)}</span></button>`).join('')
           : '<p class="note">No plans on sale for this network right now.</p>';
       };
       const pickPlan = (b) => {

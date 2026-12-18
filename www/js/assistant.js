@@ -13,7 +13,7 @@
   const save = (h) => App.store.set(KEY, h.slice(-20));
 
   const planCards = (plans) => !plans || !plans.length ? '' : `<div class="as-plans">${plans.map((p) => {
-    const meta = [p.plan_type, p.validity_days ? p.validity_days + (p.validity_days === 1 ? ' day' : ' days') : ''].filter(Boolean).join(' · ');
+    const meta = [p.plan_type, App.validity(p)].filter(Boolean).join(' · ');
     return `<button class="as-plan tap" data-as-plan="${esc(p.id)}" data-as-net="${esc(p.network)}">
       ${ui.netBadge(App.netMeta(p.network))}
       <span class="as-what"><b>${esc(p.label)} · ${naira(p.price)}</b><small>${esc(meta || p.network_name || '')}</small></span>

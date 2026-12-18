@@ -47,7 +47,8 @@
       <div class="page-body" id="fwBody">
         <h1>Add money</h1>
         <div class="fw-bal"><span class="fw-ic">${ui.icon('wallet')}</span><div><small>Current balance</small><b>${money(w.balance || 0)}</b></div></div>
-        <div class="h-sec" style="margin-top:22px">How much do you want to add?</div>
+        <div id="fw-acct"></div>
+        <div class="h-sec" style="margin-top:22px" id="fw-amt-h">How much do you want to add?</div>
         <label class="inp pre"><span class="pre-sym">${esc(sym)}</span><input id="fw-amt" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Amount" /></label>
         <p class="note" style="margin-top:8px">From ${money(min)} to ${money(max)} at a time.</p>
         <div class="amts">${quick.map((n) => `<button class="amt tap" data-amt="${n}">${money(n)}</button>`).join('')}</div>
@@ -57,6 +58,62 @@
         <div id="fw-err"></div>
       </div>
       <div class="btn-col" style="margin-top:0"><button class="btn btn-primary tap" id="fw-go" disabled>Enter an amount</button></div>`);
+
+    /* Their own permanent account numbers (Asbify): send money any time from any bank app and the wallet is
+       topped up. Missing ones are opened quietly; the banks may first need a BVN or NIN. */
+    const acctBox = $('#fw-acct', page);
+    const BANK = { safehaven: '#1f6feb', palmpay: '#7b2ff7', paga: '#ff6b00' };
+    const drawAccounts = (d) => {
+      const list = d.accounts || [];
+      if (list.length) {
+        const anyFee = list.some((a) => a.fee_note);
+        acctBox.innerHTML = `<div class="h-sec" style="margin-top:22px">Your account number${list.length > 1 ? 's' : ''}</div>
+          <p class="note" style="margin:0 0 10px">Send any amount from any bank app. It's added to your wallet within minutes, any time of day.</p>
+          <div class="ra-list">${list.map((a) => `<div class="ra-row" style="--bank:${BANK[a.bank] || '#E7B41A'}">
+            <div class="ra-tx"><span class="ra-bank">${esc(a.bank_name || a.bank)}</span><b class="ra-no">${esc(a.account_number)}</b><small>${esc(a.account_name || '')}${a.fee_note ? ` · ${esc(a.fee_note)}` : ''}</small></div>
+            <button class="btn btn-outline tap ra-copy" data-copy-acct="${esc(a.account_number)}" aria-label="Copy ${esc(a.bank_name || '')} account number">${ui.icon('copy')}<span>Copy</span></button></div>`).join('')}</div>
+          <p class="note" style="margin-top:8px">${anyFee ? "Each bank's transfer fee is shown under its number and taken from what you send." : 'No charges. Every naira you send is added.'}</p>`;
+        $('#fw-amt-h', page).textContent = 'Or pay online now';
+        return;
+      }
+      if (d.available && d.needs_bvn && (d.missing || []).length) {
+        acctBox.innerHTML = `<div class="h-sec" style="margin-top:22px">Get your own account numbers</div>
+          <p class="note" style="margin:0 0 10px">Permanent accounts just for you. Send money to them any time and your wallet is topped up automatically. The banks need your BVN or NIN once.</p>
+          <label class="inp"><input id="fw-bvn" type="text" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="BVN or NIN (11 digits)" aria-label="BVN or NIN" /></label>
+          <div id="fw-bvn-err"></div>
+          <button class="btn btn-outline tap" id="fw-bvn-go" style="margin-top:10px;width:100%">Get my account numbers</button>`;
+        App.digits(acctBox, '#fw-bvn', 11);
+        $('#fw-bvn-go', page).addEventListener('click', async (e) => {
+          const b = e.currentTarget, bvn = $('#fw-bvn', page).value.replace(/\D/g, '');
+          if (!/^\d{11}$/.test(bvn)) { $('#fw-bvn-err', page).innerHTML = `<div class="err-msg">Enter the 11 digits of your BVN or NIN.</div>`; return; }
+          ui.busy(b, true, 'Opening your accounts');
+          const r = await App.api('/wallet/account', { method: 'POST', body: { bvn } });
+          ui.busy(b, false);
+          if (r.ok && (r.data.accounts || []).length) { App.native.haptic('success'); drawAccounts(Object.assign(d, r.data)); return; }
+          $('#fw-bvn-err', page).innerHTML = `<div class="err-msg">${esc(r.error || 'The banks could not open your accounts. Please try again.')}</div>`;
+        });
+        return;
+      }
+      acctBox.innerHTML = '';
+    };
+    (async () => {
+      const cached = App.store.get('cache_accounts'); if (cached) drawAccounts(cached);
+      const r = await App.api('/wallet/account');
+      if (!r.ok || !page.isConnected) return;
+      let d = r.data || {};
+      drawAccounts(d);
+      if (d.available && (d.missing || []).length && !(d.needs_bvn && !(d.accounts || []).length)) {
+        const c = await App.api('/wallet/account', { method: 'POST', body: {} });
+        if (c.ok) { d = Object.assign(d, c.data); if (page.isConnected) drawAccounts(d); }
+      }
+      if ((d.accounts || []).length) App.store.set('cache_accounts', { accounts: d.accounts });
+    })();
+    page.addEventListener('click', async (e) => {
+      const c = e.target.closest('[data-copy-acct]'); if (!c) return;
+      const ok = await App.share.copy(c.dataset.copyAcct);
+      App.native.haptic('light');
+      ui.toast(ok ? 'Account number copied' : 'Could not copy', ok ? 'ok' : 'err');
+    });
 
     const input = $('#fw-amt', page), go = $('#fw-go', page);
     const draw = () => {

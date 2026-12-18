@@ -56,6 +56,7 @@
       const r = await App.api('/services', { auth: App.session.loggedIn });
       if (!r.ok) { shop.loadError = r.error; return false; }
       S.services = Object.assign({}, r.data.services, { loaded: key, info: r.data.country });
+      App.store.set('cache_services', { data: r.data.services, info: r.data.country });   // shown at once on the next launch
       shop.loadError = null;
       return true;
     },
@@ -91,7 +92,7 @@
       body.innerHTML = `<div class="nets nets-logo">${nets.map((n) => { const nm = App.netMeta(n.slug, n.tag); return `<button class="tap${n.slug === cur.slug ? ' on' : ''}" data-net="${esc(n.slug)}" data-quiet="1">${nm.logo ? `<img src="${esc(nm.logo)}" alt="" />` : ''}<span>${esc(n.name)}</span></button>`; }).join('')}</div>
         <div class="grid">${cur.bundles.map((b, i) => `
           <button class="bun tap" data-bundle="${b.id}" style="--i:${i}">
-            <div class="bun-top">${ui.netBadge(m)}<span class="keep">${b.validity_days ? esc(b.validity_days + ' days') : 'No expiry'}</span></div>
+            <div class="bun-top">${ui.netBadge(m)}${App.validity(b) ? `<span class="keep">${esc(App.validity(b))}</span>` : ''}</div>
             <div class="size">${esc(b.label)}</div>${b.plan_type ? `<div class="ptype">${esc(b.plan_type)}</div>` : ''}
             <div class="bun-bot"><span class="price">${b.price % 1 ? fmt.money(b.price) : App.cfg_naira(b.price)}</span><span class="go">${ui.icon('arrow-right')}</span></div>
           </button>`).join('')}</div>`;
@@ -100,16 +101,18 @@
       if (!b) return;
       const m = App.netMeta(net.slug, net.tag), s = ui.sheet({});
       s.set(`<div style="display:flex;align-items:center;gap:14px">${ui.netBadge(m)}
-        <div><h3 class="sheet-title">${esc(b.label)} ${esc(net.name)}</h3><p class="sheet-sub" style="margin-top:2px">${esc([b.plan_type, b.validity_days ? b.validity_days + ' days' : 'Non expiry data bundle'].filter(Boolean).join(' · '))}</p></div></div>
+        <div><h3 class="sheet-title">${esc(b.label)} ${esc(net.name)}</h3><p class="sheet-sub" style="margin-top:2px">${esc([b.plan_type, App.validity(b)].filter(Boolean).join(' · '))}</p></div></div>
         ${phoneField('num', 'Recipient number')}<div id="fErr"></div>
-        <div class="btn-col" style="margin-top:12px"><button class="btn btn-primary tap" id="go">Continue · ${fmt.money(b.price)}</button></div>`);
+        <div class="btn-col" style="margin-top:12px"><button class="btn btn-primary tap" id="go">Continue · ${fmt.money(b.price)}</button>
+        <button class="btn btn-outline tap share-plan-btn" id="shr" type="button">${ui.icon('share')}<span>Share this plan</span></button></div>`);
+      $('#shr', s.el).addEventListener('click', () => App.share.plan(b, net.slug));
       App.digits(s.el, '#num', digitsOf());
       $('#go', s.el).addEventListener('click', () => {
         const number = fmt.local($('#num', s.el).value);
         if (!phoneOk(number)) return showErr(s.el, `Enter the ${digitsOf()}-digit number that should receive the data.`);
         s.close();
         App.checkout.open({ service: 'data', data_bundle_id: b.id, number, amount: b.price, country: S.country, symbol: App.country.get().symbol,
-          title: `${b.label} ${net.name}`, sub: [b.plan_type, b.validity_days ? b.validity_days + ' days' : 'Non expiry'].filter(Boolean).join(' · '),
+          title: `${b.label} ${net.name}`, sub: [b.plan_type, App.validity(b)].filter(Boolean).join(' · '),
           badge: { tag: m.tag, bg: m.bg, fg: m.fg, name: net.name }, rows: [['Network', net.name], ['Bundle', b.label], ['Recipient', number]] });
       });
     },
