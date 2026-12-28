@@ -48,6 +48,8 @@
         <h1>Add money</h1>
         <div class="fw-bal"><span class="fw-ic">${ui.icon('wallet')}</span><div><small>Current balance</small><b>${money(w.balance || 0)}</b></div></div>
         <div id="fw-acct"></div>
+        <div id="fw-online-cta"></div>
+        <div id="fw-online">
         <div class="h-sec" style="margin-top:22px" id="fw-amt-h">How much do you want to add?</div>
         <label class="inp pre"><span class="pre-sym">${esc(sym)}</span><input id="fw-amt" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Amount" /></label>
         <p class="note" style="margin-top:8px">From ${money(min)} to ${money(max)} at a time.</p>
@@ -55,6 +57,7 @@
         <div class="sum" id="fw-sum"></div>
         <div id="fw-pay"></div>
         <p class="note" style="margin-top:14px">Your money is added right after the payment is confirmed. Use it for anything in the app and on the website, with the same account.</p>
+        </div>
         <div id="fw-err"></div>
       </div>
       <div class="btn-col" style="margin-top:0"><button class="btn btn-primary tap" id="fw-go" disabled>Enter an amount</button></div>`);
@@ -62,6 +65,24 @@
     /* Their own permanent account numbers (Asbify): send money any time from any bank app and the wallet is
        topped up. Missing ones are opened quietly; the banks may first need a BVN or NIN. */
     const acctBox = $('#fw-acct', page);
+    /* With account numbers, those come first and paying online sits behind one button ("Or pay online").
+       Without them, the amount box shows straight away. */
+    const onlineBox = $('#fw-online', page), ctaBox = $('#fw-online-cta', page), bar = page.querySelector('.btn-col');
+    let userOpened = false;
+    // 'collapsed' = account numbers shown, paying online behind the button; 'open' = amount box shown.
+    const showOnline = (mode) => {
+      const on = mode === 'open' || userOpened;
+      onlineBox.hidden = !on; if (bar) bar.hidden = !on;
+      ctaBox.innerHTML = on ? '' : `<div class="fw-or"><span>or</span></div>
+        <button class="btn btn-outline tap fw-online-btn" id="fw-online-go">${ui.icon('zap')}<span>Pay online now</span><small>Instant bank transfer, from ${money(min)}</small></button>`;
+      const btn = $('#fw-online-go', page);
+      if (btn) btn.addEventListener('click', () => {
+        App.native.haptic('light'); userOpened = true; showOnline('open');
+        $('#fw-amt-h', page).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(() => $('#fw-amt', page).focus(), 350);
+      });
+    };
+    showOnline(App.store.get('cache_accounts') ? 'collapsed' : 'open');   // nothing saved to show first yet: the amount box shows until the numbers arrive
     const BANK = { safehaven: '#1f6feb', palmpay: '#7b2ff7', paga: '#ff6b00' };
     const drawAccounts = (d) => {
       const list = d.accounts || [];
@@ -73,7 +94,8 @@
             <div class="ra-tx"><span class="ra-bank">${esc(a.bank_name || a.bank)}</span><b class="ra-no">${esc(a.account_number)}</b><small>${esc(a.account_name || '')}${a.fee_note ? ` · ${esc(a.fee_note)}` : ''}</small></div>
             <button class="btn btn-outline tap ra-copy" data-copy-acct="${esc(a.account_number)}" aria-label="Copy ${esc(a.bank_name || '')} account number">${ui.icon('copy')}<span>Copy</span></button></div>`).join('')}</div>
           <p class="note" style="margin-top:8px">${anyFee ? "Each bank's transfer fee is shown under its number and taken from what you send." : 'No charges. Every naira you send is added.'}</p>`;
-        $('#fw-amt-h', page).textContent = 'Or pay online now';
+        $('#fw-amt-h', page).textContent = 'How much do you want to pay online?';
+        showOnline('collapsed');
         return;
       }
       if (d.available && d.needs_bvn && (d.missing || []).length) {
@@ -83,6 +105,7 @@
           <div id="fw-bvn-err"></div>
           <button class="btn btn-outline tap" id="fw-bvn-go" style="margin-top:10px;width:100%">Get my account numbers</button>`;
         App.digits(acctBox, '#fw-bvn', 11);
+        showOnline('open');
         $('#fw-bvn-go', page).addEventListener('click', async (e) => {
           const b = e.currentTarget, bvn = $('#fw-bvn', page).value.replace(/\D/g, '');
           if (!/^\d{11}$/.test(bvn)) { $('#fw-bvn-err', page).innerHTML = `<div class="err-msg">Enter the 11 digits of your BVN or NIN.</div>`; return; }
@@ -95,6 +118,7 @@
         return;
       }
       acctBox.innerHTML = '';
+      showOnline('open');
     };
     (async () => {
       const cached = App.store.get('cache_accounts'); if (cached) drawAccounts(cached);
